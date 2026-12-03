@@ -12,9 +12,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatEvent } from '../shared/api';
-import { claudeAuthStatus, claudeBinary, claudeEnv } from './claudecode';
+import { cachedClaudeAuth, claudeBinary, claudeEnv, markClaudeSignedOut, refreshClaudeAuth } from './claudecode';
 import { getApiKey } from './secrets';
-import { getSettings } from './settings';
+import { currentModel, getSettings } from './settings';
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
 type Zod = typeof import('zod');
@@ -27,8 +27,8 @@ export interface ToolHandler {
   description: string;
   /** The tool's input as a zod shape (the SDK turns it into JSON Schema for Claude). */
   shape(z: Zod['z']): Record<string, unknown>;
-  /** Runs the call; the returned text goes back to Claude as the tool result. */
-  run(input: unknown, replyId: string): { text: string; isError?: boolean };
+  /** Runs the call (it may wait, e.g. for the user to allow it); the returned text goes back to Claude. */
+  run(input: unknown, replyId: string): { text: string; isError?: boolean } | Promise<{ text: string; isError?: boolean }>;
 }
 
 export interface AgentOptions {
@@ -61,19 +61,14 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 }
 
 interface Session { q: Query; inbox: Inbox; closed: boolean }
-interface Reply { id: string; hadText: boolean; text: string; stopping: boolean; failed: boolean }
+interface Reply { id: string; hadText: boolean; text: string; stopping: boolean; failed: boolean; msgId: string; streamed: Set<string> }
 
-/** Sign-in checks spawn Claude Code, so a good answer is remembered for a minute. */
-let authOkUntil = 0;
-export function forgetAuthCheck() { authOkUntil = 0; }
-
-async function accountReady(): Promise<string | null> {
-  if (getSettings().authMode === 'apikey') return (await getApiKey()) ? null : 'Add your API key first (⚿ in the chat panel).';
-  if (Date.now() < authOkUntil) return null;
-  const st = await claudeAuthStatus();
+/** Whether the chosen account can answer. Uses the cached sign-in state (see claudecode.ts) when there is one. */
+export async function accountReady(): Promise<string | null> {
+  if (getSettings().authMode === 'apikey') return (await getApiKey()) ? null : 'Add your API key first: open Ghostline from the tray (next to the clock) → Settings.';
+  const st = cachedClaudeAuth() ?? (await refreshClaudeAuth());
   if (st.error && !st.available) return st.error;
-  if (!st.loggedIn) return 'Sign in with Claude first (⚿ in the chat panel).';
-  authOkUntil = Date.now() + 60_000;
+  if (!st.loggedIn) return 'Sign in with Claude first: click the Ghostline button next to the clock → Sign in.';
   return null;
 }
 
@@ -99,10 +94,10 @@ export class Agent {
       setTimeout(() => this.emit({ type: 'error', id, code: 'auth', message: problem }), 0);
       return { id };
     }
-    this.reply = { id, hadText: false, text: '', stopping: false, failed: false };
+    this.reply = { id, hadText: false, text: '', stopping: false, failed: false, msgId: '', streamed: new Set() };
     try {
       const s = await this.ensure();
-      const now = new Date().toLocaleString(undefined, { weekday: 'long', dateStyle: 'medium', timeStyle: 'short' });
+      const now = new Date().toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       const content: Exclude<MessageParam['content'], string>[number][] = [];
       if (shot) {
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot.data } });
@@ -147,8 +142,10 @@ export class Agent {
     const server = tools.length ? sdk.createSdkMcpServer({
       name: 'ghostline',
       version: app.getVersion(),
+      alwaysLoad: true,
       tools: tools.map((t) => sdk.tool(t.name, t.description, t.shape(z) as Parameters<Sdk['tool']>[2], async (args: unknown) => {
-        const r = t.run(args, this.reply?.id ?? '');
+        let r: { text: string; isError?: boolean };
+        try { r = await t.run(args, this.reply?.id ?? ''); } catch (e) { r = { text: `Failed: ${e instanceof Error ? e.message : String(e)}`, isError: true }; }
         return { content: [{ type: 'text' as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
       })),
     }) : null;
@@ -160,7 +157,12 @@ export class Agent {
     const q = sdk.query({
       prompt: inbox,
       options: {
-        model: getSettings().model,
+        model: currentModel(),
+        // Speed: no extended thinking and low effort (quick answers are the point), and a fixed session title so
+        // Claude Code doesn't spend an extra request writing one.
+        thinking: { type: 'disabled' },
+        effort: 'low',
+        title: 'Ghostline',
         systemPrompt: this.opts.system(),
         tools: [],
         ...(server ? { mcpServers: { ghostline: server } } : {}),
@@ -200,10 +202,15 @@ export class Agent {
     if (m.type === 'stream_event') {
       if (m.parent_tool_use_id) return;
       const ev = m.event;
+      if (ev.type === 'message_start') r.msgId = ev.message.id;
       // A second text block (after a tool call) starts on a new paragraph.
       if (ev.type === 'content_block_start' && ev.content_block.type === 'text' && r.hadText) this.text(r, '\n\n');
-      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') this.text(r, ev.delta.text);
+      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') { r.streamed.add(r.msgId); this.text(r, ev.delta.text); }
       return;
+    }
+    // If a message's text didn't arrive as a stream, show it from the finished message instead.
+    if (m.type === 'assistant' && !m.parent_tool_use_id && !m.error && !r.streamed.has(m.message.id)) {
+      for (const b of m.message.content) if (b.type === 'text' && b.text) { if (r.hadText) this.text(r, '\n\n'); this.text(r, b.text); }
     }
     if (m.type === 'assistant' && m.error && !r.failed) {
       r.failed = true;
@@ -232,10 +239,11 @@ export class Agent {
   }
 
   private fail(id: string, e: unknown) {
+    if (process.env.GHOSTLINE_DEBUG) console.error('[agent] fail', e);
     if (this.reply?.id === id) this.reply = null;
     const msg = e instanceof Error ? e.message : String(e);
     const auth = /log ?in|sign ?in|auth|credential|api key|401|403/i.test(msg);
-    if (auth) forgetAuthCheck();
+    if (auth) markClaudeSignedOut();
     this.emit({ type: 'error', id, code: auth ? 'auth' : /rate|overload|429|529/i.test(msg) ? 'rate' : 'other', message: msg.slice(0, 400) });
   }
 
@@ -251,14 +259,14 @@ export class Agent {
 
 function describe(code: string): { message: string; code: 'auth' | 'rate' | 'network' | 'other' } {
   switch (code) {
-    case 'authentication_failed': forgetAuthCheck(); return { code: 'auth', message: 'Your sign-in was rejected or has expired. Sign in again from the chat panel (⚿).' };
+    case 'authentication_failed': markClaudeSignedOut(); return { code: 'auth', message: 'Your sign-in was rejected or has expired. Sign in again: Ghostline button next to the clock → Sign in.' };
     case 'oauth_org_not_allowed': return { code: 'auth', message: "This Claude account's organization doesn't allow this use." };
     case 'account_on_hold': return { code: 'auth', message: 'This Claude account is on hold.' };
     case 'verification_required': return { code: 'auth', message: 'Anthropic needs you to verify your account. Sign in at claude.ai.' };
     case 'billing_error': return { code: 'other', message: "Billing problem: you may be out of usage for now, or the API key's account needs credit." };
     case 'rate_limit': return { code: 'rate', message: "You've hit a usage limit. Wait a bit and try again." };
     case 'overloaded': return { code: 'rate', message: 'Claude is overloaded right now. Try again in a moment.' };
-    case 'model_not_found': return { code: 'other', message: `The model "${getSettings().model}" isn't available to this account.` };
+    case 'model_not_found': return { code: 'other', message: `The model "${currentModel()}" isn't available to this account. Try another speed in Settings.` };
     case 'max_output_tokens': return { code: 'other', message: 'The answer got too long and was cut off.' };
     default: return { code: 'other', message: `Claude Code reported: ${code}` };
   }

@@ -15,3 +15,13 @@ assert.equal(run([[CTRL, 0, 0], [CTRL | SHIFT | ALT, 0, 50], [0, 0, 100]]), 0, '
 assert.equal(run([[CTRL, 0, 0], [0, 0, 100]]), 0, 'Ctrl alone does not fire');
 assert.equal(run([[CTRL, 0, 0], [CTRL | SHIFT, 0, 30], [0, 0, 60], [CTRL, 0, 100], [CTRL | SHIFT, 0, 130], [0, 0, 160]]), 2, 'two taps');
 console.log('tap tests passed');
+
+// Hold Ctrl+Alt to talk
+const { HoldDetector, CTRL_ALT } = require('../dist/main/tap.js');
+function hold(seq) { const d = new HoldDetector(CTRL_ALT, 350); const out = []; for (const [m, o, t] of seq) { const r = d.step(m, () => o, t); if (r) out.push(r); } return out.join(','); }
+assert.equal(hold([[CTRL, 0, 0], [CTRL | ALT, 0, 10], [CTRL | ALT, 0, 400], [CTRL | ALT, 0, 900], [0, 0, 950]]), 'start,stop', 'hold then release');
+assert.equal(hold([[CTRL | ALT, 0, 0], [CTRL | ALT, 1, 100], [0, 0, 200]]), '', 'Ctrl+Alt+S quickly: nothing');
+assert.equal(hold([[CTRL | ALT, 0, 0], [CTRL | ALT, 0, 400], [CTRL | ALT, 1, 500], [0, 0, 600]]), 'start,cancel', 'held, then a key: cancel');
+assert.equal(hold([[CTRL | ALT, 0, 0], [CTRL | ALT | SHIFT, 0, 400], [0, 0, 500]]), '', 'extra modifier never starts');
+assert.equal(hold([[CTRL | ALT, 0, 0], [CTRL | ALT, 0, 400], [ALT, 0, 500], [CTRL | ALT, 0, 600], [CTRL | ALT, 0, 1100], [0, 0, 1200]]), 'start,stop', 'must let go fully before the next hold');
+console.log('hold tests passed');

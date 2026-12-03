@@ -6,8 +6,20 @@ import path from 'node:path';
 export interface Settings {
   /** Which account answers: your Claude subscription (through Claude Code's sign-in) or an Anthropic API key. */
   authMode: 'claude' | 'apikey';
-  /** Claude model id. Sonnet is the fast, capable default; switch to claude-opus-5-5 for harder work. */
-  model: string;
+  /** Fast = Claude Haiku 5.5 (quickest), Balanced = Claude Sonnet 5.5, Best = Claude Opus 5.5. */
+  speed: 'fast' | 'balanced' | 'best';
+  /** A specific model id that overrides speed (only set by editing settings.json). */
+  modelOverride: string;
+  /** Read answers aloud with a Windows voice. */
+  speak: boolean;
+  /** Name of the Windows voice to use ('' = the default voice). */
+  voice: string;
+  /** Hold Ctrl+Alt to talk. */
+  holdToTalk: boolean;
+  /** Let Claude open apps, websites and files (it still asks each time). */
+  allowOpen: boolean;
+  /** Set once the tray icon has been moved next to the clock on Windows 11. */
+  trayPromoted: boolean;
   /** Global show/hide shortcut, in Electron accelerator syntax. */
   hotkey: string;
   /** Hide the popup when you click elsewhere. */
@@ -22,7 +34,13 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   authMode: 'claude',
-  model: 'claude-sonnet-5-5',
+  speed: 'fast',
+  modelOverride: '',
+  speak: false,
+  voice: '',
+  holdToTalk: true,
+  allowOpen: false,
+  trayPromoted: false,
   hotkey: 'Control+Alt+Space',
   hideOnBlur: true,
   tapToAsk: true,
@@ -43,6 +61,10 @@ export function getSettings(): Settings {
   }
   return cache!;
 }
+
+export const MODELS = { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', best: 'claude-opus-5-5' } as const;
+/** The model answers use. */
+export const currentModel = () => getSettings().modelOverride.trim() || MODELS[getSettings().speed] || MODELS.fast;
 
 export function updateSettings(patch: Partial<Settings>): Settings {
   const next = { ...getSettings(), ...patch };

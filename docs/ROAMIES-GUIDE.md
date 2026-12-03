@@ -19,11 +19,26 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 | Cards: mind map, flow, bars, graph, timeline, table | `roamies/ink.js` | `src/renderer/visuals2d.ts` |
 | 3D models with motion | `roamies/ink3d.js` | `src/renderer/model3d.ts` |
 
-Not yet borrowed: Roamies also draws **on the real screen** (rings, arrows and labels on actual buttons, found by
-OCR / UI Automation) and waits for clicks in walkthroughs. That needs the screenshot-to-screen coordinate mapping in
-`sidecar/pointing.mjs` plus `hands-win` (`ocr.rs`, `uia.rs`): a good next step after area capture.
+## Done in 0.3.0
 
-## Next: area capture → AI fixes
+| What | Where in Roamies | Ghostline |
+|---|---|---|
+| Menu bar / tray panel for settings | `showcase/panel/` | `ui/panel.html`, `src/renderer/panel.ts` |
+| Tray icon next to the clock on Windows 11 | `sidecar/wintray.mjs` | `src/main/wintray.ts` |
+| Ask about an area (Ctrl+Shift+A on Windows) | `hands-win/src/select.rs`, `voice-win/src/ink.rs` | `openAreaSelect()` in `src/main/overlay.ts` + the select layer in `src/renderer/overlay.ts` |
+| Hold the talk keys to speak | `voice-win/` (Parakeet model, ~670 MB) | `src/main/voice.ts` (Windows' built-in recognizer, no download) + `HoldDetector` in `tap.ts` |
+| Spoken replies | `sidecar/fish.mjs` (Fish Audio, paid key) | `speechSynthesis` with Windows voices (free) |
+| Pointing at things on screen | `sidecar/pointing.mjs`, the screen marks in `sidecar/draw.mjs` | `point_at` in `src/main/tools.ts` → rings in the overlay |
+| Memory and reminders | `sidecar/store.mjs`, `sidecar/snooze.mjs` | `src/main/memory.ts` + `remember` / `set_reminder` tools |
+| Opening apps, sites and files, off until enabled, asking first | `open` in `sidecar/tools.mjs`, `sidecar/safety.mjs` | `open` + `classify()` in `src/main/tools.ts`, the Allow? card |
+| Show/hide shortcut, Esc to stop | `src-tauri/src/main.rs` | `Ctrl+Alt+S`, Esc in the overlay |
+
+Still to borrow: the animated companion characters (`roamies/jarvis.js`, `roamies/sidekick` code), walkthroughs that
+wait for your click (`INK_WAIT` in `src-tauri/src/main.rs`), MCP connections (`sidecar/mcp.mjs`), scheduled jobs
+(`sidecar/jobs.mjs`), skills (`sidecar/skills.mjs`), and clicking/typing in other apps (`hands-win/src/act.rs`,
+`uia.rs`, `ocr.rs`; Roamies itself only ships this on macOS so far).
+
+## Reference: area capture on Windows
 
 | What | Where in Roamies | Ghostline approach |
 |---|---|---|

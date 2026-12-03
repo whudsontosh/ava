@@ -40,6 +40,8 @@ export async function claudeEnv(): Promise<Record<string, string | undefined>> {
   const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'ghostline' };
   // Don't let a stray variable or the user's own Claude Code settings pick a different account or provider.
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete env[k];
+  // Test aid: point Claude Code at a fake API (used by the test harness, never set in normal use).
+  if (process.env.GHOSTLINE_TEST_BASE_URL) env.ANTHROPIC_BASE_URL = process.env.GHOSTLINE_TEST_BASE_URL;
   if (getSettings().authMode === 'apikey') {
     const key = await getApiKey();
     if (key) env.ANTHROPIC_API_KEY = key;
@@ -69,6 +71,35 @@ export async function claudeAuthStatus(): Promise<ClaudeAuth> {
   }
 }
 
+// ---- Cached sign-in state ---------------------------------------------------------------------------------
+// Asking Claude Code means starting a ~400 MB program (and Windows Defender scanning it), which takes seconds.
+// So the answer is kept, refreshed in the background at startup, after signing in or out, and after an
+// authentication error. Nothing waits on it when the prompt opens.
+
+let cached: ClaudeAuth | null = null;
+let refreshing: Promise<ClaudeAuth> | null = null;
+const authListeners: Array<(a: ClaudeAuth) => void> = [];
+
+export const cachedClaudeAuth = () => cached;
+export const onClaudeAuthChange = (cb: (a: ClaudeAuth) => void) => { authListeners.push(cb); };
+
+export function refreshClaudeAuth(): Promise<ClaudeAuth> {
+  refreshing ??= claudeAuthStatus().then((a) => {
+    cached = a;
+    for (const cb of authListeners) cb(a);
+    return a;
+  }).finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+/** An answer came back "not signed in": believe it until the next check. */
+export function markClaudeSignedOut() {
+  if (cached?.loggedIn) {
+    cached = { ...cached, loggedIn: false };
+    for (const cb of authListeners) cb(cached);
+  }
+}
+
 /**
  * Open Claude Code's own sign-in in a separate window. It opens your browser at Anthropic's sign-in page; the
  * window shows the link too, in case the browser doesn't open. Resolves once signed in, or false after timeoutMs.
@@ -79,14 +110,19 @@ export async function claudeLogin(timeoutMs = 5 * 60_000): Promise<boolean> {
   // detached on Windows gives the console program its own window, so you can see the link and any prompts.
   const child = spawn(exe, ['auth', 'login', '--claudeai'], { detached: true, stdio: 'ignore', windowsHide: false });
   child.unref();
+  let exited = false;
+  child.on('exit', () => { exited = true; });
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 2000));
-    if ((await claudeAuthStatus()).loggedIn) return true;
+    if ((await refreshClaudeAuth()).loggedIn) return true;
+    // The sign-in window was closed without finishing: one last check, then give up.
+    if (exited) return (await refreshClaudeAuth()).loggedIn;
   }
   return false;
 }
 
 export async function claudeLogout(): Promise<void> {
   await run(['auth', 'logout']);
+  await refreshClaudeAuth();
 }

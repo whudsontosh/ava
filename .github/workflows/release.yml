@@ -1,5 +1,9 @@
-# Builds the Windows installer and publishes it as a GitHub Release whenever a version tag (v1.2.3) is pushed.
-# Installed copies of Ghostline find the new release on their next update check and update themselves.
+# Builds the Windows installer and publishes it as a GitHub Release. Installed copies of Ghostline find the new
+# release on their next update check and update themselves. A release happens when:
+#   - the version in package.json changes on main (e.g. `npm version patch` + push), or
+#   - a version tag (v1.2.3) is pushed, or
+#   - you run this workflow by hand with "Publish" ticked.
+# A manual run without "Publish" just builds and attaches the installer to the run.
 #
 # One-time setup: add a repository secret named UPDATE_TOKEN (Settings → Secrets and variables → Actions) holding
 # a fine-grained personal access token for THIS repo only, with read-only "Contents" permission. It's baked into
@@ -8,6 +12,8 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths: ['package.json']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -17,7 +23,7 @@ on:
         default: false
 
 permissions:
-  contents: write   # lets the built-in GITHUB_TOKEN create the release and upload the installer
+  contents: write   # lets the built-in GITHUB_TOKEN create the tag and release and upload the installer
 
 jobs:
   windows:
@@ -26,18 +32,44 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Decide what to do
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then EXISTS=yes; else EXISTS=no; fi
+          if [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then MODE=publish
+          elif [ "$EVENT" = "push" ]; then
+            # package.json changed on main: release only if this version hasn't been released yet.
+            if [ "$EXISTS" = yes ]; then MODE=skip; else MODE=publish; fi
+          elif [ "$PUBLISH_INPUT" = "true" ]; then MODE=publish
+          else MODE=build
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "exists=$EXISTS" >> "$GITHUB_OUTPUT"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "Version $TAG · tag exists: $EXISTS · mode: $MODE"
+
       - uses: actions/setup-node@v5
+        if: steps.plan.outputs.mode != 'skip'
         with:
           node-version: 22
           cache: npm
 
       - name: Install
+        if: steps.plan.outputs.mode != 'skip'
         run: npm ci
 
       - name: Test
+        if: steps.plan.outputs.mode != 'skip'
         run: npm test
 
       - name: Add the update token
+        if: steps.plan.outputs.mode != 'skip'
         shell: bash
         env:
           UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
@@ -49,29 +81,24 @@ jobs:
             echo "::warning::UPDATE_TOKEN secret is not set, so this build won't be able to update itself."
           fi
 
-      # A manual "publish" run has no version tag yet, and GitHub won't publish a release without one,
-      # so create the tag for package.json's version first. (Tags pushed with the built-in token don't start
-      # another run, so this can't trigger a second build.)
-      - name: Tag this version (manual publish only)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+      # GitHub won't publish a release whose tag doesn't exist, so create it first. (Tags pushed with the built-in
+      # token don't start another run, so this can't trigger a second build.)
+      - name: Tag this version
+        if: steps.plan.outputs.mode == 'publish' && steps.plan.outputs.exists == 'no'
         shell: bash
         run: |
-          TAG="v$(node -p "require('./package.json').version")"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
-            echo "$TAG already exists"
-          else
-            git tag "$TAG"
-            git push origin "$TAG"
-          fi
+          git tag "${{ steps.plan.outputs.tag }}"
+          git push origin "${{ steps.plan.outputs.tag }}"
 
-      - name: Build installer (and publish the release for version tags)
+      - name: Build installer (and publish the release)
+        if: steps.plan.outputs.mode != 'skip'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISH: ${{ (github.event_name == 'push' || inputs.publish) && 'always' || 'never' }}
+          PUBLISH: ${{ steps.plan.outputs.mode == 'publish' && 'always' || 'never' }}
         run: npx electron-builder --win --x64 --publish $env:PUBLISH
 
       - name: Attach the installer to this run
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+        if: steps.plan.outputs.mode == 'build'
         uses: actions/upload-artifact@v4
         with:
           name: Ghostline-installer

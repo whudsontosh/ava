@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ghostline</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="frame">
+      <div class="fx atmosphere" aria-hidden="true"></div>
+      <div class="fx rain" aria-hidden="true"></div>
+      <div class="fx scan" aria-hidden="true"></div>
+
+      <header class="top">
+        <span class="dot" id="dot"></span>
+        <h1 class="flicker" id="title">GHOSTLINE</h1>
+        <span class="ver" id="ver"></span>
+        <button class="x" id="close" title="Close" aria-label="Close">✕</button>
+      </header>
+
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="home" aria-selected="true">HOME</button>
+        <button role="tab" data-tab="memory">MEMORY</button>
+        <button role="tab" data-tab="settings">SETTINGS</button>
+      </nav>
+
+      <!-- HOME -->
+      <main class="page" id="page-home">
+        <section class="signin" id="home-signin" hidden>
+          <p class="lead">Sign in to start.</p>
+          <p class="dim">Uses your Claude subscription through Anthropic's own Claude Code sign-in. Ghostline never sees your password.</p>
+          <button class="btn primary" id="home-signin-btn">SIGN IN WITH CLAUDE</button>
+          <p class="state" id="home-signin-state"></p>
+        </section>
+
+        <form class="ask" id="ask" autocomplete="off">
+          <span class="prompt">›</span>
+          <input id="ask-text" placeholder="Ask Ghostline…" spellcheck="true" />
+          <button type="button" class="chip" id="ask-area" title="Ask about an area of the screen (Ctrl+Shift+A)">AREA</button>
+        </form>
+
+        <section class="block">
+          <h2>AT YOUR CURSOR</h2>
+          <ul class="keys" id="keys">
+            <li><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd> <em>tap</em></span><b>Ask anything</b></li>
+            <li><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></span><b>Ask about an area</b></li>
+            <li id="key-talk"><span><kbd>Ctrl</kbd>+<kbd>Alt</kbd> <em>hold</em></span><b>Talk</b></li>
+            <li><span><kbd>Tab</kbd> <em>in prompt</em></span><b>Let it see your screen</b></li>
+            <li><span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></span><b>Hide / show cards</b></li>
+            <li><span><kbd>Esc</kbd></span><b>Stop, then clear</b></li>
+          </ul>
+        </section>
+
+        <section class="block" id="upnext-block" hidden>
+          <h2>UP NEXT</h2>
+          <ul class="list" id="upnext"></ul>
+        </section>
+      </main>
+
+      <!-- MEMORY -->
+      <main class="page" id="page-memory" hidden>
+        <section class="block">
+          <h2>REMINDERS</h2>
+          <ul class="list" id="mem-reminders"></ul>
+          <p class="empty" id="mem-reminders-empty">Say “remind me to stretch at 3” and it shows up here.</p>
+        </section>
+        <section class="block">
+          <h2>WHAT GHOSTLINE KNOWS ABOUT YOU</h2>
+          <ul class="list" id="mem-facts"></ul>
+          <p class="empty" id="mem-facts-empty">Tell it things like “remember I'm learning Rust”. Kept only on this PC.</p>
+        </section>
+      </main>
+
+      <!-- SETTINGS -->
+      <main class="page" id="page-settings" hidden>
+        <section class="block">
+          <h2>ACCOUNT</h2>
+          <div class="acct" id="acct-claude">
+            <p class="state" id="acct-state">CHECKING…</p>
+            <div class="row">
+              <button class="btn primary" id="acct-signin">SIGN IN WITH CLAUDE</button>
+              <button class="btn" id="acct-signout" hidden>SIGN OUT</button>
+            </div>
+            <button class="link" id="acct-to-key">Use an Anthropic API key instead</button>
+          </div>
+          <form class="acct" id="acct-key" autocomplete="off" hidden>
+            <p class="state" id="key-state"></p>
+            <input id="key-input" type="password" placeholder="sk-ant-…" spellcheck="false" />
+            <div class="row">
+              <button type="submit" class="btn primary">USE KEY</button>
+              <button type="button" class="btn" id="key-forget" hidden>FORGET</button>
+            </div>
+            <button type="button" class="link" id="acct-to-claude">Sign in with Claude instead</button>
+          </form>
+          <p class="err" id="acct-err" role="alert"></p>
+        </section>
+
+        <section class="block">
+          <h2>SPEED</h2>
+          <div class="seg" id="speed" role="radiogroup">
+            <button data-v="fast" role="radio">FAST<small>Haiku</small></button>
+            <button data-v="balanced" role="radio">BALANCED<small>Sonnet</small></button>
+            <button data-v="best" role="radio">BEST<small>Opus</small></button>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2>VOICE</h2>
+          <label class="tog"><span>Hold <kbd>Ctrl</kbd>+<kbd>Alt</kbd> to talk</span><input type="checkbox" data-set="holdToTalk" /><i></i></label>
+          <label class="tog"><span>Read answers aloud</span><input type="checkbox" data-set="speak" /><i></i></label>
+          <div class="row voice-row">
+            <select id="voice" aria-label="Voice"></select>
+            <button class="btn" id="voice-test">TEST</button>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2>SCREEN AND APPS</h2>
+          <label class="tog"><span>See my screen by default <small>(Tab in the prompt toggles it)</small></span><input type="checkbox" data-set="screenContext" /><i></i></label>
+          <label class="tog"><span>Open apps, sites and files <small>(asks every time)</small></span><input type="checkbox" data-set="allowOpen" /><i></i></label>
+        </section>
+
+        <section class="block">
+          <h2>SYSTEM</h2>
+          <label class="tog"><span>Tap <kbd>Ctrl</kbd>+<kbd>Shift</kbd> to ask</span><input type="checkbox" data-set="tapToAsk" /><i></i></label>
+          <label class="tog"><span>Start with Windows</span><input type="checkbox" data-set="openAtLogin" /><i></i></label>
+          <div class="row update-row">
+            <span class="state" id="upd-state"></span>
+            <button class="btn" id="upd-btn">CHECK FOR UPDATES</button>
+          </div>
+          <div class="row"><button class="btn danger" id="quit">QUIT GHOSTLINE</button></div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <span id="foot-left">READY</span>
+        <button class="update" id="update-badge" hidden></button>
+      </footer>
+    </div>
+  </div>
+  <script src="../dist/ui/renderer/panel.js"></script>
+</body>
+</html>

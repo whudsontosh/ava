@@ -1,74 +1,82 @@
-// Ghostline's app process: one tray icon, one global hotkey, one popup window. No taskbar button, like Roamies.
+// Ghostline's app process. Like Roamies, it's a small button in the tray next to the clock (no taskbar button):
+// click it for the panel (account, memory, settings). Everything else happens at the cursor:
+//   tap Ctrl+Shift      ask at the cursor          Ctrl+Shift+A   ask about an area
+//   hold Ctrl+Alt       talk                       Ctrl+Alt+S     hide / show what's drawn
+//   Ctrl+Alt+Space      open the panel             Esc            stop / clear
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import path from 'node:path';
-import type { AppInfo, AuthStatus, ChatEvent } from '../shared/api';
-import { Agent, forgetAuthCheck } from './agent';
-import { claudeAuthStatus, claudeBinary, claudeLogin, claudeLogout } from './claudecode';
-import { openAtCursor, overlayAgent, setupOverlay } from './overlay';
-import { checkNow, installNow, onUpdateChange, startUpdater, updateState } from './updater';
+import type { AppInfo, AuthStatus, PanelSettings } from '../shared/api';
+import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
+import { forget, listMemory, onMemoryChange } from './memory';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, setupOverlay, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
-import { getSettings, updateSettings } from './settings';
-import { CTRL_SHIFT, watchTap } from './tap';
+import { currentModel, getSettings, updateSettings } from './settings';
+import { watchKeys } from './tap';
+import { checkNow, installNow, onUpdateChange, startUpdater, updateState } from './updater';
 import { available as win32Available } from './win32';
-import os from 'node:os';
+import { promoteTrayIcon } from './wintray';
 
 const DEV = process.argv.includes('--dev');
 const ROOT = path.join(__dirname, '..', '..'); // project root: dist/main → ../..
 const asset = (name: string) => path.join(ROOT, 'assets', name);
 
-const WIDTH = 440;
-const HEIGHT = 640;
-const MARGIN = 12;
+const W = 372;
+const H = 560;
+const MARGIN = 10;
 
 let tray: Tray | null = null;
-let win: BrowserWindow | null = null;
+let panel: BrowserWindow | null = null;
 let lastHidden = 0;
+let stopKeys: (() => void) | null = null;
 
-// One copy only: launching it again just shows the window.
+// One copy only: launching it again just opens the panel.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => show());
+  app.on('second-instance', () => showPanel());
   app.whenReady().then(start);
 }
 
-// It lives in the tray: closing the window never quits the app.
+// It lives in the tray: closing windows never quits the app.
 app.on('window-all-closed', () => {});
-app.on('will-quit', () => { globalShortcut.unregisterAll(); stopTap?.(); });
-// End the Claude Code processes behind both conversations, so none are left running after Ghostline quits.
-app.on('before-quit', () => { agent.clear(); overlayAgent.clear(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); stopKeys?.(); });
 
 function start() {
   app.setAppUserModelId('com.ghostline.app');
   console.log(`[ghostline] v${app.getVersion()} · Claude Code: ${claudeBinary() ?? 'MISSING'}`);
-  createWindow();
+  void refreshClaudeAuth(); // in the background; nothing waits on it
+  createPanel();
   createTray();
-  registerHotkey();
+  setupOverlay({ openPanel: () => showPanel() });
+  registerShortcuts();
+  startKeys();
   wireIpc();
-  setupOverlay({ openPanel: () => show() });
-  startTapToAsk();
   startUpdater();
   onUpdateChange(() => rebuildTrayMenu());
-  // Dev aid: `electron . --test-overlay` opens the cursor prompt right away.
-  if (process.argv.includes('--test-overlay')) setTimeout(() => void openAtCursor(), 1500);
+  onClaudeAuthChange(() => panel?.webContents.send('auth:changed'));
+  onMemoryChange(() => panel?.webContents.send('memory:changed'));
 
+  if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
-    // Windows 11 hides new tray icons behind the ^ arrow (Roamies works around this in sidecar/wintray.mjs);
-    // for now, just tell the user where to find us and how to summon us.
     new Notification({
       title: 'Ghostline is online',
-      body: `Tap Ctrl+Shift anywhere to ask at your cursor. ${pretty(getSettings().hotkey)} opens the chat panel. I live in the tray (check the ^ arrow).`,
+      body: 'Tap Ctrl+Shift anywhere to ask at your cursor. The Ghostline button next to the clock has your settings.',
       icon: asset('icon.png'),
     }).show();
     updateSettings({ welcomed: true });
-    show();
+    setTimeout(() => showPanel(), 600);
   }
+  // Dev aids: `electron . --test-overlay` / `--test-panel` open them right away.
+  if (process.argv.includes('--test-overlay')) setTimeout(() => void openAtCursor(), 1500);
+  if (process.argv.includes('--test-panel')) setTimeout(() => showPanel(), 1500);
 }
 
-function createWindow() {
-  win = new BrowserWindow({
-    width: WIDTH,
-    height: HEIGHT,
+// ---- the panel -------------------------------------------------------------------------------------------------
+
+function createPanel() {
+  panel = new BrowserWindow({
+    width: W,
+    height: H,
     show: false,
     frame: false,
     transparent: true,
@@ -85,31 +93,62 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.loadFile(path.join(ROOT, 'ui', 'index.html'));
-
-  // The page can't navigate away or open windows; https links go to the default browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url);
+  panel.loadFile(path.join(ROOT, 'ui', 'panel.html'));
+  panel.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
-
-  win.on('blur', () => {
-    if (getSettings().hideOnBlur && !DEV && !win?.webContents.isDevToolsOpened()) hide();
-  });
-  if (DEV) win.webContents.openDevTools({ mode: 'detach' });
+  panel.webContents.on('will-navigate', (e) => e.preventDefault());
+  panel.on('blur', () => { if (!DEV && !panel?.webContents.isDevToolsOpened()) hidePanel(); });
+  if (DEV) panel.webContents.openDevTools({ mode: 'detach' });
 }
 
+/** Put the panel right above (or beside) the tray button, wherever the taskbar is. */
+function positionPanel() {
+  if (!panel) return;
+  const tb = tray?.getBounds();
+  const at = tb && tb.width ? { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 } : screen.getCursorScreenPoint();
+  const { bounds: b, workArea: w } = screen.getDisplayNearestPoint(at);
+  let x: number, y: number;
+  if (w.y > b.y) { x = at.x - W / 2; y = w.y + MARGIN; }                                         // taskbar on top
+  else if (w.x > b.x) { x = w.x + MARGIN; y = at.y - H / 2; }                                    // left
+  else if (w.width < b.width) { x = w.x + w.width - W - MARGIN; y = at.y - H / 2; }              // right
+  else { x = at.x - W / 2; y = w.y + w.height - H - MARGIN; }                                    // bottom (usual)
+  x = Math.max(w.x + MARGIN, Math.min(w.x + w.width - W - MARGIN, x));
+  y = Math.max(w.y + MARGIN, Math.min(w.y + w.height - H - MARGIN, y));
+  panel.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
+}
+
+function showPanel() {
+  if (!panel) createPanel();
+  positionPanel();
+  panel!.show();
+  panel!.focus();
+  panel!.webContents.send('panel:shown');
+}
+
+function hidePanel() {
+  if (!panel?.isVisible()) return;
+  panel.hide();
+  lastHidden = Date.now();
+}
+
+function togglePanel() {
+  // Clicking the tray button blurs the panel first (which hides it); don't immediately re-open it.
+  if (panel?.isVisible()) hidePanel();
+  else if (Date.now() - lastHidden > 250) showPanel();
+}
+
+// ---- tray ------------------------------------------------------------------------------------------------------
+
 function createTray() {
-  const icon = nativeImage.createFromPath(asset('tray.png'));
-  tray = new Tray(icon);
-  tray.setToolTip('Ghostline');
-  tray.on('click', () => toggle());
+  tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
+  tray.setToolTip('Ghostline · tap Ctrl+Shift to ask');
+  tray.on('click', () => togglePanel());
   rebuildTrayMenu();
 }
 
 function rebuildTrayMenu() {
-  const login = app.getLoginItemSettings().openAtLogin;
   const u = updateState();
   const updateItem: Electron.MenuItemConstructorOptions =
     u.status === 'ready' ? { label: `Restart to update (v${u.version})`, click: () => installNow() }
@@ -117,154 +156,123 @@ function rebuildTrayMenu() {
     : u.status === 'checking' ? { label: 'Checking for updates…', enabled: false }
     : u.status === 'disabled' ? { label: `Version ${app.getVersion()}`, enabled: false }
     : { label: `Check for updates  (v${app.getVersion()})`, click: () => void checkNow() };
-  tray?.setContextMenu(
-    Menu.buildFromTemplate([
-      updateItem,
-      { type: 'separator' },
-      { label: `Open  (${pretty(getSettings().hotkey)})`, click: () => show() },
-      { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => openAtCursor() },
-      { label: 'Clear conversation', click: () => agent.clear() },
-      { type: 'separator' },
-      {
-        label: 'Start with Windows',
-        type: 'checkbox',
-        checked: login,
-        enabled: app.isPackaged, // only the installed copy should register itself
-        click: (item) => {
-          app.setLoginItemSettings({ openAtLogin: item.checked });
-          rebuildTrayMenu();
-        },
-      },
-      {
-        label: 'Tap Ctrl+Shift to ask',
-        type: 'checkbox',
-        checked: getSettings().tapToAsk,
-        click: (item) => { updateSettings({ tapToAsk: item.checked }); startTapToAsk(); },
-      },
-      {
-        label: 'Hide when I click away',
-        type: 'checkbox',
-        checked: getSettings().hideOnBlur,
-        click: (item) => updateSettings({ hideOnBlur: item.checked }),
-      },
-      { label: 'Open data folder', click: () => shell.openPath(app.getPath('userData')) },
-      { type: 'separator' },
-      { label: 'Quit Ghostline', click: () => app.quit() },
-    ]),
-  );
+  tray?.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Ghostline', click: () => showPanel() },
+    { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => void openAtCursor() },
+    { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
+    { type: 'separator' },
+    updateItem,
+    { label: 'Open data folder', click: () => void shell.openPath(app.getPath('userData')) },
+    { type: 'separator' },
+    { label: 'Quit Ghostline', click: () => app.quit() },
+  ]));
 }
 
-function registerHotkey() {
-  const accel = getSettings().hotkey;
-  const ok = globalShortcut.register(accel, () => toggle());
-  if (!ok) {
-    // Another app owns it. Say so instead of failing silently.
-    new Notification({ title: 'Ghostline', body: `Couldn't claim ${pretty(accel)}. Another app may be using it. Use the tray icon instead.` }).show();
+// ---- keys ------------------------------------------------------------------------------------------------------
+
+const TAP_FALLBACK = 'Control+Shift+Space';
+
+function registerShortcuts() {
+  const reg = (accel: string, fn: () => void, what: string) => {
+    if (!globalShortcut.register(accel, fn)) console.warn(`[ghostline] couldn't claim ${accel} (${what}); another app may use it`);
+  };
+  reg('Control+Shift+A', () => void openAreaSelect(), 'ask about an area');
+  reg('Control+Alt+S', () => toggleVisible(), 'hide/show');
+  reg(getSettings().hotkey, () => togglePanel(), 'panel');
+}
+
+/** The Ctrl+Shift tap and the Ctrl+Alt hold (polled; see tap.ts). Off Windows: Ctrl+Shift+Space instead of the tap. */
+function startKeys() {
+  stopKeys?.();
+  stopKeys = null;
+  if (globalShortcut.isRegistered(TAP_FALLBACK)) globalShortcut.unregister(TAP_FALLBACK);
+  const s = getSettings();
+  if (win32Available()) {
+    stopKeys = watchKeys({
+      tap: s.tapToAsk ? () => void openAtCursor() : undefined,
+      holdStart: s.holdToTalk ? () => void voiceStart() : undefined,
+      holdStop: () => voiceStop(),
+      holdCancel: () => voiceCancel(),
+    });
+  } else if (s.tapToAsk) {
+    globalShortcut.register(TAP_FALLBACK, () => void openAtCursor());
   }
 }
 
-/** Put the window in the corner next to the taskbar, wherever the taskbar is, on the screen in use. */
-function position() {
-  if (!win) return;
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const { bounds: b, workArea: w } = display;
-  const taskbarLeft = w.x > b.x;
-  const taskbarTop = w.y > b.y;
-  const x = taskbarLeft ? w.x + MARGIN : w.x + w.width - WIDTH - MARGIN;
-  const y = taskbarTop ? w.y + MARGIN : w.y + w.height - HEIGHT - MARGIN;
-  win.setBounds({ x: Math.round(x), y: Math.round(y), width: WIDTH, height: HEIGHT });
-}
+// ---- IPC -------------------------------------------------------------------------------------------------------
 
-function show() {
-  if (!win) return;
-  position();
-  win.show();
-  win.focus();
-  win.webContents.send('win:shown');
-}
-
-function hide() {
-  if (!win?.isVisible()) return;
-  win.hide();
-  lastHidden = Date.now();
-}
-
-function toggle() {
-  // Clicking the tray icon blurs the window first (which hides it); don't immediately re-open it.
-  if (win?.isVisible()) hide();
-  else if (Date.now() - lastHidden > 250) show();
-}
-
-const send = (e: ChatEvent) => win?.webContents.send('chat:event', e);
-const agent = new Agent(send, { system: chatPrompt });
-
-function chatPrompt(): string {
-  const now = new Date().toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
-  return [
-    `You are Ghostline, a desktop AI companion living in the system tray of ${os.userInfo().username}'s Windows PC. This is the chat panel.`,
-    'You are quick, sharp and practical. Answer directly; keep replies short unless asked for depth.',
-    'Use Markdown for code (with a language tag), lists and emphasis when it helps.',
-    "You can't yet act on the computer (open apps or read files); if asked, say what you would do.",
-    `It is now ${now}.`,
-  ].join('\n');
-}
-
-// Tap Ctrl+Shift → prompt at the cursor. Off Windows (or if the key reader can't load), Ctrl+Shift+Space instead.
-let stopTap: (() => void) | null = null;
-const FALLBACK = 'Control+Shift+Space';
-function startTapToAsk() {
-  stopTap?.();
-  stopTap = null;
-  if (globalShortcut.isRegistered(FALLBACK)) globalShortcut.unregister(FALLBACK);
-  if (!getSettings().tapToAsk) return;
-  if (win32Available()) stopTap = watchTap(CTRL_SHIFT, () => void openAtCursor());
-  else globalShortcut.register(FALLBACK, () => void openAtCursor());
-}
-
-function wireIpc() {
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), model: getSettings().model, hotkey: pretty(getSettings().hotkey) }));
-  ipcMain.handle('auth:status', () => authStatus());
-  ipcMain.handle('auth:signin', async () => {
-    const ok = await claudeLogin();
-    accountChanged();
-    return ok ? { ok } : { ok, error: "Didn't finish signing in. Try again, or use an API key." };
-  });
-  ipcMain.handle('auth:signout', async () => { await claudeLogout(); accountChanged(); });
-  ipcMain.handle('auth:mode', (_e, mode: unknown) => {
-    updateSettings({ authMode: mode === 'apikey' ? 'apikey' : 'claude' });
-    accountChanged();
-  });
-  ipcMain.handle('key:set', async (_e, key: unknown) => {
-    const r = await saveApiKey(String(key ?? ''));
-    if (r.ok) { updateSettings({ authMode: 'apikey' }); accountChanged(); }
-    return r;
-  });
-  ipcMain.handle('key:clear', () => { clearApiKey(); accountChanged(); });
-  ipcMain.handle('update:state', () => updateState());
-  ipcMain.handle('update:install', () => installNow());
-  ipcMain.handle('chat:send', (_e, text: unknown) => {
-    const t = String(text ?? '').trim().slice(0, 50_000);
-    return agent.send(t);
-  });
-  ipcMain.handle('chat:stop', () => agent.stop());
-  ipcMain.handle('chat:clear', () => agent.clear());
-  ipcMain.handle('win:hide', () => hide());
+function panelSettings(): PanelSettings {
+  const s = getSettings();
+  return {
+    speed: s.speed, speak: s.speak, voice: s.voice, holdToTalk: s.holdToTalk, tapToAsk: s.tapToAsk,
+    screenContext: s.screenContext, allowOpen: s.allowOpen, openAtLogin: app.getLoginItemSettings().openAtLogin,
+  };
 }
 
 async function authStatus(): Promise<AuthStatus> {
   const mode = getSettings().authMode;
-  const [claude, key] = await Promise.all([claudeAuthStatus(), keyStatus()]);
+  const [claude, key] = await Promise.all([refreshClaudeAuth(), keyStatus()]);
   return { mode, claude, key, ready: mode === 'apikey' ? key.hasKey : claude.loggedIn };
 }
 
-/** The account changed: restart both conversations so the next answer uses it. */
-function accountChanged() {
-  forgetAuthCheck();
-  agent.clear();
+/** The account or model changed: restart the conversation so the next answer uses it. */
+function restartAgent() {
   overlayAgent.clear();
+  overlayAgent.warm();
+  panel?.webContents.send('auth:changed');
 }
 
-/** "Control+Alt+Space" → "Ctrl+Alt+Space" for display. */
-function pretty(accel: string) {
-  return accel.replace(/Control|CommandOrControl|CmdOrCtrl/g, 'Ctrl');
+function wireIpc() {
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), model: currentModel(), tapAvailable: win32Available() }));
+  ipcMain.handle('auth:status', () => authStatus());
+  ipcMain.handle('auth:signin', async () => {
+    const ok = await claudeLogin();
+    restartAgent();
+    return ok ? { ok } : { ok, error: "Didn't finish signing in. Try again, or use an API key." };
+  });
+  ipcMain.handle('auth:signout', async () => { await claudeLogout(); restartAgent(); });
+  ipcMain.handle('auth:mode', (_e, mode: unknown) => {
+    updateSettings({ authMode: mode === 'apikey' ? 'apikey' : 'claude' });
+    restartAgent();
+  });
+  ipcMain.handle('key:set', async (_e, key: unknown) => {
+    const r = await saveApiKey(String(key ?? ''));
+    if (r.ok) { updateSettings({ authMode: 'apikey' }); restartAgent(); }
+    return r;
+  });
+  ipcMain.handle('key:clear', () => { clearApiKey(); restartAgent(); });
+
+  ipcMain.handle('settings:get', () => panelSettings());
+  ipcMain.handle('settings:set', (_e, key: unknown, value: unknown) => {
+    switch (key) {
+      case 'speed':
+        if (value === 'fast' || value === 'balanced' || value === 'best') { updateSettings({ speed: value }); restartAgent(); }
+        break;
+      case 'voice': updateSettings({ voice: String(value ?? '').slice(0, 200) }); break;
+      case 'speak': case 'holdToTalk': case 'tapToAsk': case 'screenContext': case 'allowOpen':
+        updateSettings({ [key]: !!value });
+        if (key === 'holdToTalk' || key === 'tapToAsk') startKeys();
+        break;
+      case 'openAtLogin':
+        // Only the installed copy registers itself (a dev run would register Electron).
+        if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!value });
+        break;
+    }
+    return panelSettings();
+  });
+
+  ipcMain.handle('memory:list', () => listMemory());
+  ipcMain.handle('memory:forget', (_e, id: unknown) => { forget(String(id ?? '')); });
+  ipcMain.on('panel:ask', (_e, text: unknown) => {
+    const t = String(text ?? '').trim().slice(0, 5000);
+    if (!t) return;
+    hidePanel();
+    void askFromPanel(t);
+  });
+  ipcMain.on('panel:area', () => { hidePanel(); setTimeout(() => void openAreaSelect(), 200); });
+  ipcMain.handle('update:state', () => updateState());
+  ipcMain.handle('update:check', () => checkNow());
+  ipcMain.handle('update:install', () => installNow());
+  ipcMain.on('panel:hide', () => hidePanel());
+  ipcMain.on('app:quit', () => app.quit());
 }

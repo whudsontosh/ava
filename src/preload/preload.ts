@@ -1,7 +1,12 @@
-// Runs in the window before the page, with access to Electron's IPC. It exposes one small, typed API
-// (window.ghost) and nothing else, so the page itself never touches Node or the file system.
+// The tray panel's bridge (window.ghost): the only way the panel page can reach the app.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ChatEvent, GhostApi, UpdateState } from '../shared/api';
+import type { GhostApi, UpdateState } from '../shared/api';
+
+const on = <T>(channel: string, cb: (v: T) => void) => {
+  const fn = (_: unknown, v: T) => cb(v);
+  ipcRenderer.on(channel, fn);
+  return () => { ipcRenderer.removeListener(channel, fn); };
+};
 
 const api: GhostApi = {
   info: () => ipcRenderer.invoke('app:info'),
@@ -9,29 +14,23 @@ const api: GhostApi = {
   signIn: () => ipcRenderer.invoke('auth:signin'),
   signOut: () => ipcRenderer.invoke('auth:signout'),
   setAuthMode: (mode) => ipcRenderer.invoke('auth:mode', mode),
-  updateState: () => ipcRenderer.invoke('update:state'),
-  installUpdate: () => ipcRenderer.invoke('update:install'),
-  onUpdate(cb) {
-    const fn = (_: unknown, u: UpdateState) => cb(u);
-    ipcRenderer.on('update:state', fn);
-    return () => ipcRenderer.removeListener('update:state', fn);
-  },
   setKey: (key) => ipcRenderer.invoke('key:set', key),
   clearKey: () => ipcRenderer.invoke('key:clear'),
-  send: (text) => ipcRenderer.invoke('chat:send', text),
-  stop: () => ipcRenderer.invoke('chat:stop'),
-  clear: () => ipcRenderer.invoke('chat:clear'),
-  hide: () => ipcRenderer.invoke('win:hide'),
-  onChat(cb) {
-    const fn = (_: unknown, e: ChatEvent) => cb(e);
-    ipcRenderer.on('chat:event', fn);
-    return () => ipcRenderer.removeListener('chat:event', fn);
-  },
-  onShown(cb) {
-    const fn = () => cb();
-    ipcRenderer.on('win:shown', fn);
-    return () => ipcRenderer.removeListener('win:shown', fn);
-  },
+  settings: () => ipcRenderer.invoke('settings:get'),
+  set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+  memory: () => ipcRenderer.invoke('memory:list'),
+  forget: (id) => ipcRenderer.invoke('memory:forget', id),
+  onMemory: (cb) => on<void>('memory:changed', cb),
+  quickAsk: (text) => ipcRenderer.send('panel:ask', text),
+  askArea: () => ipcRenderer.send('panel:area'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  checkUpdates: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdate: (cb) => on<UpdateState>('update:state', cb),
+  hide: () => ipcRenderer.send('panel:hide'),
+  quit: () => ipcRenderer.send('app:quit'),
+  onShown: (cb) => on<void>('panel:shown', cb),
+  onAuth: (cb) => on<void>('auth:changed', cb),
 };
 
 contextBridge.exposeInMainWorld('ghost', api);

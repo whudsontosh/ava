@@ -1,0 +1,188 @@
+// The tray panel: Home (sign-in, quick ask, shortcuts, up next), Memory (reminders and facts) and Settings.
+// Talks to the app only through window.ghost (src/shared/api.ts).
+(() => {
+  const g = window.ghost;
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  type Settings = import('../shared/api').PanelSettings;
+  type Update = import('../shared/api').UpdateState;
+  type Auth = import('../shared/api').AuthStatus;
+
+  let settings: Settings | null = null;
+  let auth: Auth | null = null;
+
+  // ---- tabs ----------------------------------------------------------------------------------------------------
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('.tabs button')];
+  function showTab(name: string) {
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    for (const p of ['home', 'memory', 'settings']) $(`page-${p}`).hidden = p !== name;
+    if (name === 'memory') void loadMemory();
+    if (name === 'home') setTimeout(() => $<HTMLInputElement>('ask-text').focus(), 0);
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab!)));
+  $('close').addEventListener('click', () => g.hide());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') g.hide(); });
+
+  // ---- account -------------------------------------------------------------------------------------------------
+  async function loadAuth() {
+    auth = await g.authStatus();
+    const a = auth;
+    const signedIn = a.claude.loggedIn;
+    const method = a.claude.method && a.claude.method !== 'none' ? ` · ${a.claude.method.toUpperCase()}` : '';
+    $('dot').className = 'dot ' + (a.ready ? 'ok' : 'warn');
+    $('foot-left').textContent = a.ready ? (a.mode === 'apikey' ? 'READY · API KEY' : 'READY · CLAUDE') : 'NOT SIGNED IN';
+    // Home: a sign-in card until there's an account.
+    $('home-signin').hidden = a.ready;
+    // Settings
+    $('acct-claude').hidden = a.mode !== 'claude';
+    $('acct-key').hidden = a.mode !== 'apikey';
+    const st = $('acct-state');
+    st.className = 'state' + (signedIn ? ' ok' : '');
+    st.textContent = signedIn ? `SIGNED IN WITH CLAUDE${method}` : a.claude.error ? a.claude.error : 'NOT SIGNED IN';
+    $('acct-signin').hidden = signedIn;
+    $('acct-signout').hidden = !signedIn;
+    const ks = $('key-state');
+    ks.className = 'state' + (a.key.hasKey ? ' ok' : '');
+    ks.textContent = a.key.hasKey ? (a.key.source === 'env' ? 'USING ANTHROPIC_API_KEY' : 'API KEY SAVED (ENCRYPTED)') : 'NO KEY YET';
+    $('key-forget').hidden = a.key.source !== 'store';
+  }
+
+  async function signIn(btn: HTMLButtonElement, state: HTMLElement) {
+    btn.disabled = true;
+    $('acct-err').textContent = '';
+    state.className = 'state wait';
+    state.textContent = 'FINISH SIGNING IN IN YOUR BROWSER';
+    const r = await g.signIn();
+    btn.disabled = false;
+    state.className = 'state';
+    state.textContent = '';
+    if (!r.ok) $('acct-err').textContent = r.error ?? '';
+    await loadAuth();
+  }
+  $('home-signin-btn').addEventListener('click', () => signIn($<HTMLButtonElement>('home-signin-btn'), $('home-signin-state')));
+  $('acct-signin').addEventListener('click', () => signIn($<HTMLButtonElement>('acct-signin'), $('acct-state')));
+  $('acct-signout').addEventListener('click', async () => { await g.signOut(); await loadAuth(); });
+  $('acct-to-key').addEventListener('click', async () => { await g.setAuthMode('apikey'); await loadAuth(); $('key-input').focus(); });
+  $('acct-to-claude').addEventListener('click', async () => { await g.setAuthMode('claude'); await loadAuth(); });
+  $<HTMLFormElement>('acct-key').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>('key-input');
+    const r = await g.setKey(input.value);
+    input.value = '';
+    $('acct-err').textContent = r.ok ? '' : r.error ?? 'Could not save the key.';
+    await loadAuth();
+  });
+  $('key-forget').addEventListener('click', async () => { await g.clearKey(); await loadAuth(); });
+
+  // ---- quick ask -----------------------------------------------------------------------------------------------
+  $<HTMLFormElement>('ask').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>('ask-text');
+    if (!input.value.trim()) return;
+    if (auth && !auth.ready) { $('home-signin').hidden = false; return; }
+    g.quickAsk(input.value);
+    input.value = '';
+  });
+  $('ask-area').addEventListener('click', () => g.askArea());
+
+  // ---- memory --------------------------------------------------------------------------------------------------
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function item(main: string, opts: { when?: string; rep?: string; id: string }) {
+    const li = document.createElement('li');
+    if (opts.when) { const w = document.createElement('span'); w.className = 'when'; w.textContent = opts.when; li.append(w); }
+    const t = document.createElement('span'); t.className = 'what'; t.textContent = main;
+    if (opts.rep) { const r = document.createElement('span'); r.className = 'rep'; r.textContent = ` · ${opts.rep}`; t.append(r); }
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Forget'; x.setAttribute('aria-label', 'Forget');
+    x.addEventListener('click', async () => { await g.forget(opts.id); await loadMemory(); });
+    li.append(t, x);
+    return li;
+  }
+  async function loadMemory() {
+    const m = await g.memory();
+    $('mem-reminders').replaceChildren(...m.reminders.map((r) => item(r.text, { when: when(r.due), rep: r.repeat, id: r.id })));
+    $('mem-facts').replaceChildren(...m.facts.map((f) => item(f.text, { id: f.id })));
+    $('mem-facts').classList.add('facts');
+    $('mem-reminders-empty').hidden = m.reminders.length > 0;
+    $('mem-facts-empty').hidden = m.facts.length > 0;
+    // Home: the next three reminders.
+    $('upnext').replaceChildren(...m.reminders.slice(0, 3).map((r) => item(r.text, { when: when(r.due), rep: r.repeat, id: r.id })));
+    $('upnext-block').hidden = m.reminders.length === 0;
+  }
+  g.onMemory(() => void loadMemory());
+
+  // ---- settings ------------------------------------------------------------------------------------------------
+  const toggles = [...document.querySelectorAll<HTMLInputElement>('input[data-set]')];
+  const speedBtns = [...document.querySelectorAll<HTMLButtonElement>('#speed button')];
+  function showSettings(s: Settings) {
+    settings = s;
+    for (const t of toggles) t.checked = !!s[t.dataset.set as keyof Settings];
+    speedBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.speed)));
+    $('key-talk').hidden = !s.holdToTalk;
+    ($('voice').parentElement as HTMLElement).hidden = !s.speak;
+    const sel = $<HTMLSelectElement>('voice');
+    if (sel.value !== s.voice) sel.value = s.voice;
+  }
+  for (const t of toggles) t.addEventListener('change', async () => showSettings(await g.set(t.dataset.set as keyof Settings, t.checked as never)));
+  speedBtns.forEach((b) => b.addEventListener('click', async () => showSettings(await g.set('speed', b.dataset.v as Settings['speed']))));
+
+  // Voices: the Windows voices installed on this PC.
+  function fillVoices() {
+    const sel = $<HTMLSelectElement>('voice');
+    const voices = speechSynthesis.getVoices();
+    const opts = [new Option('Default voice', '')].concat(voices.map((v) => new Option(`${v.name}${v.lang ? ' · ' + v.lang : ''}`, v.name)));
+    sel.replaceChildren(...opts);
+    if (settings) sel.value = settings.voice;
+  }
+  speechSynthesis.addEventListener('voiceschanged', fillVoices);
+  fillVoices();
+  $<HTMLSelectElement>('voice').addEventListener('change', async (e) => showSettings(await g.set('voice', (e.target as HTMLSelectElement).value)));
+  $('voice-test').addEventListener('click', () => {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance("Ghostline online. Ask me anything.");
+    const v = speechSynthesis.getVoices().find((x) => x.name === $<HTMLSelectElement>('voice').value);
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  });
+  $('quit').addEventListener('click', () => g.quit());
+
+  // ---- updates -------------------------------------------------------------------------------------------------
+  function showUpdate(u: Update) {
+    const badge = $<HTMLButtonElement>('update-badge');
+    badge.hidden = !['downloading', 'ready'].includes(u.status);
+    badge.classList.toggle('dl', u.status === 'downloading');
+    badge.textContent = u.status === 'ready' ? `RESTART TO UPDATE · V${u.version}` : `UPDATING ${u.percent ?? 0}%`;
+    const st = $('upd-state'), btn = $<HTMLButtonElement>('upd-btn');
+    st.textContent = {
+      idle: '', checking: 'CHECKING…', available: `V${u.version} FOUND`, downloading: `DOWNLOADING ${u.percent ?? 0}%`,
+      ready: `V${u.version} READY`, none: 'UP TO DATE', error: 'UPDATE CHECK FAILED', disabled: 'UPDATES OFF IN THIS BUILD',
+    }[u.status];
+    st.title = u.message ?? '';
+    btn.textContent = u.status === 'ready' ? 'RESTART TO UPDATE' : 'CHECK FOR UPDATES';
+    btn.disabled = u.status === 'disabled' || u.status === 'checking' || u.status === 'downloading';
+  }
+  $('update-badge').addEventListener('click', () => g.installUpdate());
+  $('upd-btn').addEventListener('click', async () => {
+    const u = await g.updateState();
+    if (u.status === 'ready') void g.installUpdate(); else void g.checkUpdates();
+  });
+  g.onUpdate(showUpdate);
+
+  // ---- startup / each open --------------------------------------------------------------------------------------
+  async function refresh() {
+    const [info, s, u] = await Promise.all([g.info(), g.settings(), g.updateState()]);
+    $('ver').textContent = `V${info.version}`;
+    if (!info.tapAvailable) document.querySelector('#keys li')!.firstElementChild!.innerHTML = '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>';
+    showSettings(s);
+    showUpdate(u);
+    await Promise.all([loadAuth(), loadMemory()]);
+  }
+  g.onShown(() => {
+    const shell = $('shell');
+    shell.classList.remove('intro');
+    void shell.offsetWidth;
+    shell.classList.add('intro');
+    void refresh();
+    if (!$('page-home').hidden) setTimeout(() => $<HTMLInputElement>('ask-text').focus(), 0);
+  });
+  g.onAuth(() => void loadAuth());
+  void refresh();
+})();
