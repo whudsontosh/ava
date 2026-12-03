@@ -90,12 +90,40 @@ jobs:
           git tag "${{ steps.plan.outputs.tag }}"
           git push origin "${{ steps.plan.outputs.tag }}"
 
-      - name: Build installer (and publish the release)
+      # Create the release once, as a draft, before building. electron-builder uploads the installer and its
+      # blockmap in parallel, and when the release doesn't exist yet each upload creates one: two releases with the
+      # same tag, and "latest" can end up being the one without the installer. With the draft already there, both
+      # uploads land in it.
+      - name: Create the draft release
+        if: steps.plan.outputs.mode == 'publish'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists"
+          else
+            gh release create "$TAG" --draft --verify-tag --title "Ghostline $TAG" --notes "Ghostline $TAG. Installed copies update themselves; new installs: download Ghostline-Setup-${TAG#v}.exe below."
+          fi
+
+      - name: Build installer (and upload it to the release)
         if: steps.plan.outputs.mode != 'skip'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH: ${{ steps.plan.outputs.mode == 'publish' && 'always' || 'never' }}
         run: npx electron-builder --win --x64 --publish $env:PUBLISH
+
+      - name: Publish the release and mark it latest
+        if: steps.plan.outputs.mode == 'publish'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.yml || { echo "::error::latest.yml missing from $TAG"; exit 1; }
+          gh release edit "$TAG" --draft=false --latest
 
       - name: Attach the installer to this run
         if: steps.plan.outputs.mode == 'build'

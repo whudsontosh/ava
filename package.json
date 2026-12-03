@@ -1,7 +1,7 @@
 {
   "name": "ghostline",
   "productName": "Ghostline",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
@@ -69,7 +69,7 @@
         "owner": "whudsontosh",
         "repo": "ghostline",
         "private": true,
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   },
