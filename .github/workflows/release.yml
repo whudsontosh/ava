@@ -1,0 +1,64 @@
+# Builds the Windows installer and publishes it as a GitHub Release whenever a version tag (v1.2.3) is pushed.
+# Installed copies of Ghostline find the new release on their next update check and update themselves.
+#
+# One-time setup: add a repository secret named UPDATE_TOKEN (Settings → Secrets and variables → Actions) holding
+# a fine-grained personal access token for THIS repo only, with read-only "Contents" permission. It's baked into
+# the installer so the app can read releases of this private repo. Without it, builds still work but can't update.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub Release (otherwise just build and attach the installer to this run)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # lets the built-in GITHUB_TOKEN create the release and upload the installer
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Add the update token
+        shell: bash
+        env:
+          UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
+        run: |
+          mkdir -p build
+          if [ -n "$UPDATE_TOKEN" ]; then
+            printf '%s' "$UPDATE_TOKEN" > build/update-token
+          else
+            echo "::warning::UPDATE_TOKEN secret is not set, so this build won't be able to update itself."
+          fi
+
+      - name: Build installer (and publish the release for version tags)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ (github.event_name == 'push' || inputs.publish) && 'always' || 'never' }}
+        run: npx electron-builder --win --x64 --publish $env:PUBLISH
+
+      - name: Attach the installer to this run
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ghostline-installer
+          path: release/*.exe
+          retention-days: 14

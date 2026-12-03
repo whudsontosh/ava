@@ -1,0 +1,265 @@
+// A Claude conversation through the official Claude Agent SDK, which runs Claude Code (bundled with the SDK).
+// Works with either account: your Claude subscription (signed in through Claude Code's own login, see
+// claudecode.ts) or an Anthropic API key. Claude Code's built-in tools (files, shell, web) are switched off; the
+// only tools Claude gets are the ones passed in here (for the overlay: show_visuals).
+//
+// One long-lived Claude Code process per conversation (streaming input), so follow-up questions are fast and keep
+// their context. stop() interrupts the current answer; clear() ends the process and starts fresh next time.
+import { app } from 'electron';
+import type { MessageParam } from '@anthropic-ai/sdk/resources/messages';
+import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ChatEvent } from '../shared/api';
+import { claudeAuthStatus, claudeBinary, claudeEnv } from './claudecode';
+import { getApiKey } from './secrets';
+import { getSettings } from './settings';
+
+type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
+type Zod = typeof import('zod');
+// The SDK and zod ship as ES modules; this file is CommonJS, so they're loaded with import() on first use.
+let sdkP: Promise<[Sdk, Zod]> | null = null;
+const loadSdk = () => (sdkP ??= Promise.all([import('@anthropic-ai/claude-agent-sdk'), import('zod')]));
+
+export interface ToolHandler {
+  name: string;
+  description: string;
+  /** The tool's input as a zod shape (the SDK turns it into JSON Schema for Claude). */
+  shape(z: Zod['z']): Record<string, unknown>;
+  /** Runs the call; the returned text goes back to Claude as the tool result. */
+  run(input: unknown, replyId: string): { text: string; isError?: boolean };
+}
+
+export interface AgentOptions {
+  system: () => string;
+  tools?: ToolHandler[];
+}
+
+export interface Screenshot {
+  /** Base64 JPEG */
+  data: string;
+  /** Extra context for Claude, e.g. where the cursor was in the picture. */
+  note: string;
+}
+
+/** A push-driven stream of user messages for the SDK's streaming input mode. */
+class Inbox implements AsyncIterable<SDKUserMessage> {
+  private queue: SDKUserMessage[] = [];
+  private wake: (() => void) | null = null;
+  private ended = false;
+  push(m: SDKUserMessage) { this.queue.push(m); this.wake?.(); }
+  end() { this.ended = true; this.wake?.(); }
+  async *[Symbol.asyncIterator]() {
+    while (true) {
+      if (this.queue.length) { yield this.queue.shift()!; continue; }
+      if (this.ended) return;
+      await new Promise<void>((r) => (this.wake = r));
+      this.wake = null;
+    }
+  }
+}
+
+interface Session { q: Query; inbox: Inbox; closed: boolean }
+interface Reply { id: string; hadText: boolean; text: string; stopping: boolean; failed: boolean }
+
+/** Sign-in checks spawn Claude Code, so a good answer is remembered for a minute. */
+let authOkUntil = 0;
+export function forgetAuthCheck() { authOkUntil = 0; }
+
+async function accountReady(): Promise<string | null> {
+  if (getSettings().authMode === 'apikey') return (await getApiKey()) ? null : 'Add your API key first (⚿ in the chat panel).';
+  if (Date.now() < authOkUntil) return null;
+  const st = await claudeAuthStatus();
+  if (st.error && !st.available) return st.error;
+  if (!st.loggedIn) return 'Sign in with Claude first (⚿ in the chat panel).';
+  authOkUntil = Date.now() + 60_000;
+  return null;
+}
+
+export class Agent {
+  private session: Session | null = null;
+  private starting: Promise<Session> | null = null;
+  private reply: Reply | null = null;
+
+  constructor(private emit: (e: ChatEvent) => void, private opts: AgentOptions) {}
+
+  get busy() { return this.reply !== null; }
+
+  /** Start Claude Code ahead of time (e.g. when the prompt opens), so the first answer comes back sooner. */
+  warm() {
+    accountReady().then((problem) => { if (!problem) this.ensure().catch(() => {}); });
+  }
+
+  async send(text: string, shot?: Screenshot): Promise<{ id: string }> {
+    const id = randomUUID();
+    if (this.reply) this.stop();
+    const problem = await accountReady();
+    if (problem) {
+      setTimeout(() => this.emit({ type: 'error', id, code: 'auth', message: problem }), 0);
+      return { id };
+    }
+    this.reply = { id, hadText: false, text: '', stopping: false, failed: false };
+    try {
+      const s = await this.ensure();
+      const now = new Date().toLocaleString(undefined, { weekday: 'long', dateStyle: 'medium', timeStyle: 'short' });
+      const content: Exclude<MessageParam['content'], string>[number][] = [];
+      if (shot) {
+        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot.data } });
+        content.push({ type: 'text', text: shot.note });
+      }
+      content.push({ type: 'text', text: `(Local time: ${now})\n\n${text}` });
+      s.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+    } catch (e) {
+      this.fail(id, e);
+    }
+    return { id };
+  }
+
+  stop() {
+    const r = this.reply, s = this.session;
+    if (!r || !s) return;
+    r.stopping = true;
+    s.q.interrupt().catch(() => {});
+    // If Claude Code doesn't confirm quickly, end the process so the app never hangs on a reply.
+    setTimeout(() => {
+      if (this.reply === r) { this.endSession(); this.finish(r, true); }
+    }, 4000);
+  }
+
+  /** Forget the conversation (and restart Claude Code next time, picking up any new settings). */
+  clear() {
+    if (this.reply) this.finish(this.reply, true);
+    this.endSession();
+  }
+
+  // ---- internals -------------------------------------------------------------------------------------------
+
+  private async ensure(): Promise<Session> {
+    if (this.session && !this.session.closed) return this.session;
+    this.starting ??= this.start().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  private async start(): Promise<Session> {
+    const [sdk, { z }] = await loadSdk();
+    const tools = this.opts.tools ?? [];
+    const server = tools.length ? sdk.createSdkMcpServer({
+      name: 'ghostline',
+      version: app.getVersion(),
+      tools: tools.map((t) => sdk.tool(t.name, t.description, t.shape(z) as Parameters<Sdk['tool']>[2], async (args: unknown) => {
+        const r = t.run(args, this.reply?.id ?? '');
+        return { content: [{ type: 'text' as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
+      })),
+    }) : null;
+
+    // Claude Code runs in an empty folder of its own, with your Claude Code settings and CLAUDE.md files ignored.
+    const cwd = path.join(app.getPath('userData'), 'workspace');
+    fs.mkdirSync(cwd, { recursive: true });
+    const inbox = new Inbox();
+    const q = sdk.query({
+      prompt: inbox,
+      options: {
+        model: getSettings().model,
+        systemPrompt: this.opts.system(),
+        tools: [],
+        ...(server ? { mcpServers: { ghostline: server } } : {}),
+        allowedTools: tools.map((t) => `mcp__ghostline__${t.name}`),
+        permissionMode: 'dontAsk',
+        settingSources: [],
+        includePartialMessages: true,
+        persistSession: false,
+        cwd,
+        env: await claudeEnv(),
+        pathToClaudeCodeExecutable: claudeBinary(),
+        stderr: (d: string) => { if (process.argv.includes('--dev')) console.error('[claude]', d.trimEnd()); },
+      },
+    });
+    const s: Session = { q, inbox, closed: false };
+    this.session = s;
+    this.pump(s);
+    return s;
+  }
+
+  private async pump(s: Session) {
+    try {
+      for await (const m of s.q) this.handle(m);
+      if (this.reply && this.session === s) this.fail(this.reply.id, new Error('Claude Code stopped unexpectedly.'));
+    } catch (e) {
+      if (this.reply && this.session === s && !this.reply.stopping) this.fail(this.reply.id, e);
+      else if (this.reply?.stopping) this.finish(this.reply, true);
+    } finally {
+      s.closed = true;
+      if (this.session === s) this.session = null;
+    }
+  }
+
+  private handle(m: SDKMessage) {
+    const r = this.reply;
+    if (!r) return;
+    if (m.type === 'stream_event') {
+      if (m.parent_tool_use_id) return;
+      const ev = m.event;
+      // A second text block (after a tool call) starts on a new paragraph.
+      if (ev.type === 'content_block_start' && ev.content_block.type === 'text' && r.hadText) this.text(r, '\n\n');
+      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') this.text(r, ev.delta.text);
+      return;
+    }
+    if (m.type === 'assistant' && m.error && !r.failed) {
+      r.failed = true;
+      this.emit({ type: 'error', id: r.id, ...describe(m.error) });
+      return;
+    }
+    if (m.type === 'result') {
+      if (r.failed) { this.reply = null; return; }
+      if (r.stopping) return this.finish(r, true);
+      if (m.subtype === 'success' && !m.is_error) return this.finish(r, false);
+      const detail = m.subtype === 'success' ? m.result : m.errors?.join('; ');
+      this.fail(r.id, new Error(detail || 'Claude Code could not finish the answer.'));
+    }
+  }
+
+  private text(r: Reply, t: string) {
+    r.hadText = true;
+    r.text += t;
+    this.emit({ type: 'delta', id: r.id, text: t });
+  }
+
+  private finish(r: Reply, stopped: boolean) {
+    if (this.reply !== r) return;
+    this.reply = null;
+    this.emit({ type: 'done', id: r.id, stopped });
+  }
+
+  private fail(id: string, e: unknown) {
+    if (this.reply?.id === id) this.reply = null;
+    const msg = e instanceof Error ? e.message : String(e);
+    const auth = /log ?in|sign ?in|auth|credential|api key|401|403/i.test(msg);
+    if (auth) forgetAuthCheck();
+    this.emit({ type: 'error', id, code: auth ? 'auth' : /rate|overload|429|529/i.test(msg) ? 'rate' : 'other', message: msg.slice(0, 400) });
+  }
+
+  private endSession() {
+    const s = this.session;
+    this.session = null;
+    if (!s) return;
+    s.closed = true;
+    s.inbox.end();
+    try { s.q.close(); } catch { /* already gone */ }
+  }
+}
+
+function describe(code: string): { message: string; code: 'auth' | 'rate' | 'network' | 'other' } {
+  switch (code) {
+    case 'authentication_failed': forgetAuthCheck(); return { code: 'auth', message: 'Your sign-in was rejected or has expired. Sign in again from the chat panel (⚿).' };
+    case 'oauth_org_not_allowed': return { code: 'auth', message: "This Claude account's organization doesn't allow this use." };
+    case 'account_on_hold': return { code: 'auth', message: 'This Claude account is on hold.' };
+    case 'verification_required': return { code: 'auth', message: 'Anthropic needs you to verify your account. Sign in at claude.ai.' };
+    case 'billing_error': return { code: 'other', message: "Billing problem: you may be out of usage for now, or the API key's account needs credit." };
+    case 'rate_limit': return { code: 'rate', message: "You've hit a usage limit. Wait a bit and try again." };
+    case 'overloaded': return { code: 'rate', message: 'Claude is overloaded right now. Try again in a moment.' };
+    case 'model_not_found': return { code: 'other', message: `The model "${getSettings().model}" isn't available to this account.` };
+    case 'max_output_tokens': return { code: 'other', message: 'The answer got too long and was cut off.' };
+    default: return { code: 'other', message: `Claude Code reported: ${code}` };
+  }
+}
