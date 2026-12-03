@@ -77,6 +77,10 @@ function start() {
     updateSettings({ welcomed: true });
     setTimeout(() => showPanel(), 600);
   }
+  // Dev aid: which OS process each window's page runs in (to see who is using CPU).
+  if (DEV || process.env.GHOSTLINE_PIDS) setTimeout(() => {
+    for (const w of BrowserWindow.getAllWindows()) console.log(`[ghostline] pid ${w.webContents.getOSProcessId()} → ${w.webContents.getURL().split('/').pop()}`);
+  }, 5000);
   // Dev aids: `electron . --test-overlay` / `--test-panel` open them right away.
   if (process.argv.includes('--test-overlay')) setTimeout(() => void openAtCursor(), 1500);
   if (process.argv.includes('--test-panel')) setTimeout(() => showPanel(), 1500);
@@ -97,6 +101,8 @@ function createPanel() {
     fullscreenable: false,
     backgroundColor: '#00000000',
     icon: asset('icon.png'),
+    // Don't paint (or run the rain/smoke animations) while nobody can see the panel.
+    paintWhenInitiallyHidden: false,
     webPreferences: {
       preload: path.join(ROOT, 'dist', 'preload', 'preload.js'),
       contextIsolation: true,
@@ -223,7 +229,8 @@ function panelSettings(): PanelSettings {
 
 async function authStatus(): Promise<AuthStatus> {
   const mode = getSettings().authMode;
-  const [claude, key] = await Promise.all([refreshClaudeAuth(), keyStatus()]);
+  // Reuse a check from the last 15 s: each one starts Claude Code (a large program Windows scans when it starts).
+  const [claude, key] = await Promise.all([refreshClaudeAuth(15_000), keyStatus()]);
   return { mode, claude, key, ready: mode === 'apikey' ? key.hasKey : claude.loggedIn };
 }
 

@@ -145,3 +145,6 @@ select option { background: var(--bg-2); }
 .list.mcp li { border-left-color: var(--tone-white); align-items: center; }
 .list.mcp .where { display: block; font: 10px var(--font-mono); color: var(--ink-3); word-break: break-all; }
 .list.mcp .tog { border: 0; padding: 0; }
+
+/* Hidden panel: no ambient animation at all. */
+body.still *, body.still *::before, body.still *::after { animation-play-state: paused !important; }

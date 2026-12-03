@@ -201,8 +201,7 @@ should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `-
   files and folders, and app names are accepted; programs and scripts are never run by path.
 - Memory stays in `%APPDATA%\Ghostline\memory.json` on this PC; forget anything from the Memory tab.
 - Voice is transcribed locally by Windows; the recording is deleted straight after.
-- Screenshots are only sent when **SCREEN** is on. (One is taken locally each time the prompt opens, so turning
-  SCREEN on with Tab has a picture ready. It stays in memory only, and is replaced the next time the prompt opens.)
+- Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
 - Pages run sandboxed with `contextIsolation` and a strict Content-Security-Policy; no remote code, styles or fonts.
 - Model text is HTML-escaped; only https links are clickable and they open in your browser.
 - Claude Code runs with its built-in tools (files, shell, web) switched off, in an empty folder of its own, ignoring

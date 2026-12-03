@@ -254,14 +254,30 @@
       gl.enableVertexAttribArray(aNor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 24, 12);
     };
 
+    // 30 fps at most, and it settles after 25 s without a touch (drag or hover wakes it), so a model left on screen
+    // doesn't keep the computer busy.
     let raf = 0;
     const t0 = performance.now();
     let last = t0;
+    let lastDrawn = 0;
+    let wokeAt = t0;
+    let paused = 0; // time spent asleep, so motions resume where they stopped
+    let sleepingSince = 0;
+    const wake = () => {
+      if (sleepingSince) { paused += performance.now() - sleepingSince; sleepingSince = 0; last = performance.now(); raf = requestAnimationFrame(frame); }
+      wokeAt = performance.now();
+      hint.classList.add('gone');
+    };
+    canvas.addEventListener('pointerenter', wake);
+    canvas.addEventListener('pointerdown', wake);
     const frame = (now: number) => {
       if (!canvas.isConnected) return;
+      if (!dragging && now - wokeAt > 25_000) { sleepingSince = now; hint.textContent = 'HOVER TO ANIMATE'; hint.classList.remove('gone'); return; }
+      if (now - lastDrawn < 1000 / 30 - 2) { raf = requestAnimationFrame(frame); return; }
+      lastDrawn = now;
       const dt = (now - last) / 1000; last = now;
       if (!dragging && now - idleSince > 1500) yaw += dt * 0.25; // slow turn when left alone
-      const t = (now - t0) / 1000;
+      const t = (now - t0 - paused) / 1000;
       const dist = radius * 2.7;
       const eye: V3 = [center[0] + Math.sin(yaw) * Math.cos(pitch) * dist, center[1] + Math.sin(pitch) * dist, center[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
       const view = mul(mul(rot(0, pitch), rot(1, -yaw)), translate(-eye[0], -eye[1], -eye[2]));

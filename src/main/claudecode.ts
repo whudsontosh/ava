@@ -77,16 +77,27 @@ export async function claudeAuthStatus(): Promise<ClaudeAuth> {
 // authentication error. Nothing waits on it when the prompt opens.
 
 let cached: ClaudeAuth | null = null;
+let checkedAt = 0;
 let refreshing: Promise<ClaudeAuth> | null = null;
 const authListeners: Array<(a: ClaudeAuth) => void> = [];
 
 export const cachedClaudeAuth = () => cached;
 export const onClaudeAuthChange = (cb: (a: ClaudeAuth) => void) => { authListeners.push(cb); };
 
-export function refreshClaudeAuth(): Promise<ClaudeAuth> {
+const same = (a: ClaudeAuth | null, b: ClaudeAuth) => !!a && a.loggedIn === b.loggedIn && a.method === b.method && a.available === b.available && a.error === b.error;
+
+/**
+ * Ask Claude Code again. Listeners hear about it only when the answer CHANGED: telling them on every check made the
+ * panel re-check, which told them again, and so on (0.4.0 and earlier kept a CPU core busy and started Claude Code
+ * over and over). maxAgeMs > 0 reuses an answer that recent instead of starting Claude Code at all.
+ */
+export function refreshClaudeAuth(maxAgeMs = 0): Promise<ClaudeAuth> {
+  if (cached && maxAgeMs > 0 && Date.now() - checkedAt < maxAgeMs) return Promise.resolve(cached);
   refreshing ??= claudeAuthStatus().then((a) => {
+    const changed = !same(cached, a);
     cached = a;
-    for (const cb of authListeners) cb(a);
+    checkedAt = Date.now();
+    if (changed) for (const cb of authListeners) cb(a);
     return a;
   }).finally(() => { refreshing = null; });
   return refreshing;
@@ -96,6 +107,7 @@ export function refreshClaudeAuth(): Promise<ClaudeAuth> {
 export function markClaudeSignedOut() {
   if (cached?.loggedIn) {
     cached = { ...cached, loggedIn: false };
+    checkedAt = 0;
     for (const cb of authListeners) cb(cached);
   }
 }

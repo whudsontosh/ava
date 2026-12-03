@@ -13,6 +13,10 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
 
   let state = 'idle';
   let since = performance.now();
+  // Frame pacing keeps it light: 30 fps while something is happening, 10 at rest, 4 after a minute of nothing.
+  // (0.4.0 redrew at 60 fps nonstop with blurred glows, which kept the CPU and GPU busy and the fans spinning.)
+  const fpsFor = (s: string, idleFor: number) => (s === 'idle' ? (idleFor > 60 ? 4 : 10) : 30);
+  let lastDraw = 0;
   let blinkAt = performance.now() + 2500;
   let look = { x: 0, y: 0, tx: 0, ty: 0, next: 0 };
   const sparks: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
@@ -21,6 +25,7 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     if (s === state) return;
     state = s;
     since = performance.now();
+    requestAnimationFrame(frame);
     if (s === 'happy') for (let i = 0; i < 10; i++) sparks.push({ x: 0, y: -6, vx: (Math.random() - 0.5) * 2.4, vy: -1 - Math.random() * 1.6, life: 1 });
   });
 
@@ -52,7 +57,32 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     ctx.closePath();
   }
 
+  let scan: CanvasPattern | null = null;
+  /** Scanlines drawn once into a tiny tile, then reused as a fill pattern. */
+  function scanPattern() {
+    if (scan) return scan;
+    const tile = document.createElement('canvas');
+    tile.width = 4; tile.height = 3;
+    const c = tile.getContext('2d')!;
+    c.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    c.fillRect(0, 0, 4, 1);
+    scan = ctx.createPattern(tile, 'repeat')!;
+    return scan;
+  }
+
+  // Sleep between frames (a timer, not requestAnimationFrame, which would wake 60 times a second regardless).
+  let timer = 0;
+  function schedule() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const idleFor = (performance.now() - since) / 1000;
+    timer = window.setTimeout(() => requestAnimationFrame(frame), 1000 / fpsFor(state, idleFor));
+  }
+  document.addEventListener('visibilitychange', schedule);
+
   function frame(now: number) {
+    schedule();
+    lastDraw = now;
     const { w, h } = size();
     const t = now / 1000;
     const age = (now - since) / 1000;
@@ -92,19 +122,19 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     fill.addColorStop(1, rgba(tint, 0.06));
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.strokeStyle = rgba(tint, 0.95);
-    ctx.lineWidth = 1.4;
-    ctx.shadowColor = tint;
-    ctx.shadowBlur = 10;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    // A soft rim from two wide faint strokes under a sharp one (no blur filters: they're expensive every frame).
+    ctx.strokeStyle = rgba(tint, 0.12); ctx.lineWidth = 7; ctx.stroke();
+    ctx.strokeStyle = rgba(tint, 0.25); ctx.lineWidth = 3.5; ctx.stroke();
+    ctx.strokeStyle = rgba(tint, 0.95); ctx.lineWidth = 1.4; ctx.stroke();
 
     // Scanlines inside the body.
     ctx.save();
     body(r, t);
     ctx.clip();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    for (let y = -r * 1.3; y < r * 1.2; y += 3) ctx.fillRect(-r * 1.2, y + ((t * 12) % 3), r * 2.4, 1);
+    ctx.fillStyle = scanPattern();
+    ctx.translate(0, (t * 12) % 3);
+    ctx.fillRect(-r * 1.3, -r * 1.4, r * 2.6, r * 3.2);
+    ctx.translate(0, -((t * 12) % 3));
     // Acting: a scan line sweeps down.
     if (state === 'acting') {
       const sy = -r * 1.2 + ((t * 1.4) % 1) * r * 2.4;
@@ -129,8 +159,6 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     const blinking = now > blinkAt && now < blinkAt + 140;
     ctx.fillStyle = AMBER;
     ctx.strokeStyle = AMBER;
-    ctx.shadowColor = AMBER;
-    ctx.shadowBlur = 8;
     for (const side of [-1, 1]) {
       const ex = side * r * 0.36 + look.x, ey = -r * 0.25 + look.y;
       if (state === 'happy') {
@@ -138,11 +166,13 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
       } else {
         const eh = blinking ? 1.2 : state === 'alert' ? r * 0.2 : state === 'listening' ? r * 0.17 : r * 0.12;
         ctx.beginPath();
+        ctx.ellipse(ex, ey, r * 0.2, eh / 2 + 2.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(AMBER, 0.18); ctx.fill(); // glow
+        ctx.beginPath();
         ctx.ellipse(ex, ey, r * 0.13, eh / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillStyle = AMBER; ctx.fill();
       }
     }
-    ctx.shadowBlur = 0;
 
     // Thinking: three sparks orbit.
     if (state === 'thinking') {
@@ -150,15 +180,14 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
         const a = t * 2.6 + (i * Math.PI * 2) / 3;
         const x = Math.cos(a) * r * 1.45, y = Math.sin(a) * r * 0.55 - r * 0.1;
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = i === 0 ? AMBER : TEAL; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 8; ctx.fill(); ctx.shadowBlur = 0;
+        ctx.fillStyle = i === 0 ? AMBER : TEAL; ctx.fill();
       }
     }
 
     // Alert: a small "!" above the head.
     if (state === 'alert') {
-      ctx.fillStyle = AMBER; ctx.shadowColor = AMBER; ctx.shadowBlur = 10;
+      ctx.fillStyle = AMBER;
       ctx.fillRect(-1.5, -r * 1.75, 3, r * 0.32); ctx.fillRect(-1.5, -r * 1.33, 3, 3);
-      ctx.shadowBlur = 0;
     }
 
     // Sparks (happy).
@@ -170,7 +199,7 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1);
 
     ctx.restore();
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  void lastDraw;
 })();

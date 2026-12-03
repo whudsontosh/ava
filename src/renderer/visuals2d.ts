@@ -186,7 +186,8 @@
       path.style.animationDelay = `${150 + i * 50}ms`;
       // A dot travelling along the link shows the direction of flow.
       const dot = svg('circle', { r: 2.2, class: 'fl-dot' }, gl);
-      const am = svg('animateMotion', { dur: `${2.2 + (i % 3) * 0.3}s`, repeatCount: 'indefinite', path: d, begin: `${(i * 0.37) % 2}s` }, dot);
+      // A few trips, then it rests at the arrow (endless motion would keep the whole overlay redrawing).
+      const am = svg('animateMotion', { dur: `${2.2 + (i % 3) * 0.3}s`, repeatCount: '4', fill: 'freeze', path: d, begin: `${(i * 0.37) % 2}s` }, dot);
       void am;
       if (l.label) {
         const tx = (p1.x + 2 * mx + p2.x) / 4, ty = (p1.y + 2 * my + p2.y) / 4;

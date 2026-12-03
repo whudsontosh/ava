@@ -234,5 +234,9 @@
     if (!$('page-home').hidden) setTimeout(() => $<HTMLInputElement>('ask-text').focus(), 0);
   });
   g.onAuth(() => void loadAuth());
+  // The rain, smoke and flicker only run while the panel is on screen.
+  const syncMotion = () => document.body.classList.toggle('still', document.hidden);
+  document.addEventListener('visibilitychange', syncMotion);
+  syncMotion();
   void refresh();
 })();

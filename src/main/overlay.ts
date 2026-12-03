@@ -34,6 +34,8 @@ let openPanel: () => void = () => {};
 /** The screenshot taken when the prompt opened (sent only if SCREEN is on), and the last one actually sent. */
 let pending: Promise<{ shot: Screenshot; meta: ShotMeta } | null> | null = null;
 let lastSent: ShotMeta | null = null;
+/** Where the prompt opened, so a screenshot can be taken later if SCREEN is switched on with Tab. */
+let promptSpot: { display: Display; local: { x: number; y: number } } | null = null;
 /** Ask-about-an-area in progress: the full-resolution frozen screen. */
 let area: { image: NativeImage; display: Display } | null = null;
 const confirms = new Map<string, (allow: boolean) => void>();
@@ -243,6 +245,7 @@ function createWindow() {
     fullscreenable: false,
     alwaysOnTop: true,
     backgroundColor: '#00000000',
+    paintWhenInitiallyHidden: false,
     webPreferences: {
       preload: path.join(ROOT, 'dist', 'preload', 'overlay-preload.js'),
       contextIsolation: true,
@@ -333,7 +336,9 @@ export async function openAtCursor() {
   const display = screen.getDisplayNearestPoint(cursor);
   const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
   overlayAgent.warm();
-  pending = screenshotAround(display, local);
+  // Only take a screenshot when it may be sent (SCREEN on). Turning SCREEN on with Tab takes one then.
+  promptSpot = { display, local };
+  pending = getSettings().screenContext ? screenshotAround(display, local) : null;
   const moved = onDisplay(display);
   const msg = openMessage(display, moved, await hasAccount(), local);
   hasContent = true; hiddenByUser = false;
@@ -401,7 +406,8 @@ export async function voiceStart() {
   const display = screen.getDisplayNearestPoint(cursor);
   const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
   overlayAgent.warm();
-  pending = screenshotAround(display, local);
+  promptSpot = { display, local };
+  pending = getSettings().screenContext ? screenshotAround(display, local) : null;
   const moved = onDisplay(display);
   const msg = openMessage(display, moved, await hasAccount(), { ...local, listening: true });
   hasContent = true; hiddenByUser = false;
@@ -466,7 +472,11 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   });
   ipcMain.handle('overlay:stop', () => { stoppedFlag = true; overlayAgent.stop(); });
   ipcMain.handle('overlay:reset', () => { resetConversation(); overlayAgent.warm(); });
-  ipcMain.handle('overlay:screen', (_e, on: unknown) => { updateSettings({ screenContext: !!on }); });
+  ipcMain.handle('overlay:screen', (_e, on: unknown) => {
+    updateSettings({ screenContext: !!on });
+    // Switched on in the prompt: take the screenshot now (our own window fades out for a moment while it's taken).
+    if (on && !pending && promptSpot) pending = screenshotAround(promptSpot.display, promptSpot.local);
+  });
   ipcMain.on('overlay:confirm', (_e, id: unknown, allow: unknown) => confirms.get(String(id))?.(!!allow));
   ipcMain.on('overlay:area', (_e, rect: unknown) => {
     const r = rect as { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null;

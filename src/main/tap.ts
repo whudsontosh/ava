@@ -67,8 +67,8 @@ export interface KeyHandlers {
   holdCancel?: () => void;
 }
 
-/** One keyboard poll (~60/s) for both the Ctrl+Shift tap and the Ctrl+Alt hold. Returns a stop function. */
-export function watchKeys(h: KeyHandlers, everyMs = 16): () => void {
+/** One keyboard poll (~40/s) for both the Ctrl+Shift tap and the Ctrl+Alt hold. Returns a stop function. */
+export function watchKeys(h: KeyHandlers, everyMs = 25): () => void {
   const tap = new TapDetector(CTRL_SHIFT);
   const hold = new HoldDetector(CTRL_ALT);
   const t = setInterval(() => {
