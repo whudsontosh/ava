@@ -24,9 +24,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -47,6 +47,21 @@ jobs:
             printf '%s' "$UPDATE_TOKEN" > build/update-token
           else
             echo "::warning::UPDATE_TOKEN secret is not set, so this build won't be able to update itself."
+          fi
+
+      # A manual "publish" run has no version tag yet, and GitHub won't publish a release without one,
+      # so create the tag for package.json's version first. (Tags pushed with the built-in token don't start
+      # another run, so this can't trigger a second build.)
+      - name: Tag this version (manual publish only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        shell: bash
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG already exists"
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
           fi
 
       - name: Build installer (and publish the release for version tags)
