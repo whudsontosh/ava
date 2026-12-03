@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ghostline · Mind maps</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="mindmap.css" />
+</head>
+<body>
+  <header class="bar">
+    <span class="dot"></span>
+    <h1>GHOSTLINE <b>MIND MAPS</b></h1>
+    <span class="saved" id="saved"></span>
+    <span class="win">
+      <button id="w-min" title="Minimise" aria-label="Minimise">—</button>
+      <button id="w-max" title="Maximise" aria-label="Maximise">▢</button>
+      <button id="w-close" class="close" title="Close" aria-label="Close">✕</button>
+    </span>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="side-head">
+        <span>SAVED MAPS</span>
+        <button class="btn" id="new">+ NEW</button>
+      </div>
+      <ul id="maps" class="maps"></ul>
+      <p class="side-hint">Or ask Ghostline: <i>"make a mind map of my project I can keep adding to"</i></p>
+    </aside>
+
+    <section class="stage" id="stage">
+      <svg id="svg" class="canvas" xmlns="http://www.w3.org/2000/svg"><g id="world"><g id="links"></g><g id="nodes"></g></g></svg>
+      <div class="empty" id="empty" hidden>
+        <p>NO MAP OPEN</p>
+        <button class="btn primary" id="empty-new">START A MIND MAP</button>
+      </div>
+
+      <div class="tools" id="tools">
+        <button data-act="child" title="Add a child (Tab)">+ CHILD</button>
+        <button data-act="sibling" title="Add a sibling (Enter)">+ SIBLING</button>
+        <button data-act="rename" title="Rename (F2 or double-click)">RENAME</button>
+        <button data-act="collapse" title="Fold / unfold (Space)">FOLD</button>
+        <span class="swatches" id="swatches"></span>
+        <button data-act="expand" class="ai" title="Ask Claude for ideas under this node">✦ EXPAND WITH CLAUDE</button>
+        <button data-act="delete" class="danger" title="Delete (Del)">DELETE</button>
+      </div>
+
+      <div class="note" id="note-box" hidden>
+        <label for="note">NOTE</label>
+        <textarea id="note" rows="2" placeholder="Details for this idea…" spellcheck="true"></textarea>
+      </div>
+
+      <div class="view">
+        <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+        <button id="redo" title="Redo (Ctrl+Y)">↷</button>
+        <button id="zoom-out" title="Zoom out">−</button>
+        <span id="zoom">100%</span>
+        <button id="zoom-in" title="Zoom in">+</button>
+        <button id="fit" title="Fit to screen (Ctrl+0)">FIT</button>
+      </div>
+      <div class="keys">TAB child · ENTER sibling · F2 rename · DEL delete · SPACE fold · ARROWS move · DRAG a node onto another to move it</div>
+    </section>
+  </div>
+  <input id="edit" class="edit" hidden spellcheck="true" />
+  <script src="../dist/ui/renderer/mindmap.js"></script>
+</body>
+</html>

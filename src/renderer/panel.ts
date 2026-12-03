@@ -136,6 +136,33 @@
   });
   $('mcp-edit').addEventListener('click', () => g.mcpOpenFile());
 
+  // ---- schedule, mind maps, calendar links ---------------------------------------------------------------------
+  $('open-schedule').addEventListener('click', () => g.showSchedule());
+  $('open-maps').addEventListener('click', () => g.openMindmaps());
+  function showCals(list: import('../shared/api').CalendarInfo[]) {
+    $('cals').replaceChildren(...list.map((c) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--c', `var(--tone-${c.color})`);
+      const t = document.createElement('span'); t.className = 'what'; t.textContent = c.name;
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Remove'; x.setAttribute('aria-label', `Remove ${c.name}`);
+      x.addEventListener('click', async () => showCals(await g.removeCalendar(c.id)));
+      li.append(t, x);
+      return li;
+    }));
+  }
+  $('cal-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = $<HTMLInputElement>('cal-url'), name = $<HTMLInputElement>('cal-name');
+    if (!url.value.trim()) return;
+    $('cal-state').textContent = 'CHECKING THE LINK…';
+    const r = await g.addCalendar(name.value, url.value);
+    $('cal-state').textContent = r.ok ? 'CALENDAR ADDED' : (r.error ?? 'COULD NOT ADD IT').toUpperCase();
+    if (r.ok) { url.value = ''; name.value = ''; showCals(await g.calendars()); }
+  });
+  $('cal-help').addEventListener('click', () => {
+    $('cal-state').textContent = 'GOOGLE: SETTINGS › YOUR CALENDAR › "SECRET ADDRESS IN ICAL FORMAT". OUTLOOK: SETTINGS › CALENDAR › SHARED CALENDARS › PUBLISH › ICS. ICLOUD: SHARE CALENDAR › PUBLIC CALENDAR.';
+  });
+
   // ---- history -------------------------------------------------------------------------------------------------
   async function loadHistory() {
     const list = await g.history();
@@ -223,6 +250,7 @@
     showSettings(s);
     showUpdate(u);
     showMcp(await g.mcpList());
+    showCals(await g.calendars());
     await Promise.all([loadAuth(), loadMemory()]);
   }
   g.onShown(() => {

@@ -9,8 +9,10 @@ import type { AppInfo, AuthStatus, PanelSettings } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
+import { addCalendar, listCalendars, removeCalendar } from './calendar';
+import { openMindmaps, setupMindmaps } from './mindmapWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
-import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { warmHands } from './hands';
 import { applyCompanion, setupCompanion } from './companion';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
@@ -57,6 +59,7 @@ function start() {
   createPanel();
   createTray();
   setupOverlay({ openPanel: () => showPanel() });
+  setupMindmaps();
   setupCompanion();
   registerShortcuts();
   startKeys();
@@ -177,6 +180,8 @@ function rebuildTrayMenu() {
     { label: 'Open Ghostline', click: () => showPanel() },
     { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => void openAtCursor() },
     { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
+    { label: 'My schedule', click: () => showScheduleNow() },
+    { label: 'Mind maps', click: () => openMindmaps() },
     { type: 'separator' },
     updateItem,
     { label: 'Open data folder', click: () => void shell.openPath(app.getPath('userData')) },
@@ -292,6 +297,11 @@ function wireIpc() {
   ipcMain.handle('mcp:enable', (_e, name: unknown, on: unknown) => { setServerEnabled(String(name), !!on); restartAgent(); return listServers(); });
   ipcMain.handle('mcp:import', () => { const r = importFromClaudeDesktop(); if (r.added.length) restartAgent(); return r; });
   ipcMain.on('mcp:open', () => openMcpFile());
+  ipcMain.handle('cal:list', () => listCalendars());
+  ipcMain.handle('cal:add', (_e, name: unknown, url: unknown) => addCalendar(String(name ?? '').slice(0, 60), String(url ?? '').slice(0, 2000)));
+  ipcMain.handle('cal:remove', (_e, id: unknown) => { removeCalendar(String(id ?? '')); return listCalendars(); });
+  ipcMain.on('cal:show', () => { hidePanel(); showScheduleNow(); });
+  ipcMain.on('maps:open', () => { hidePanel(); openMindmaps(); });
   ipcMain.handle('history:list', () => listHistory());
   ipcMain.handle('history:clear', () => clearHistory());
   ipcMain.on('panel:ask', (_e, text: unknown) => {

@@ -86,6 +86,12 @@ export interface GhostApi {
   mcpEnable(name: string, on: boolean): Promise<McpServerInfo[]>;
   mcpImport(): Promise<{ added: string[]; error?: string }>;
   mcpOpenFile(): void;
+  calendars(): Promise<CalendarInfo[]>;
+  addCalendar(name: string, url: string): Promise<{ ok: boolean; error?: string }>;
+  removeCalendar(id: string): Promise<CalendarInfo[]>;
+  /** Open the schedule display for the next 7 days. */
+  showSchedule(): void;
+  openMindmaps(): void;
   history(): Promise<HistoryItem[]>;
   clearHistory(): Promise<void>;
   onHistory(cb: () => void): () => void;
@@ -117,7 +123,9 @@ export type OverlayEvent =
   | { type: 'select'; image: string }
   | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
   /** A banner while Ghostline is using an app (null hides it). */
-  | { type: 'status'; text: string | null };
+  | { type: 'status'; text: string | null }
+  /** A visual shown on its own, not as part of an answer (the schedule opened from the panel). */
+  | { type: 'visual'; visual: import('./visuals').Visual };
 
 /** Sent each time the cursor prompt opens. Coordinates are in the overlay page's pixels. */
 export interface OverlayOpen {
@@ -143,6 +151,33 @@ export interface OverlayOpen {
 }
 
 /** The cursor overlay's bridge (window.overlay). */
+export interface MindNode {
+  id: string; text: string; children: MindNode[];
+  color?: import('./visuals').Tone; collapsed?: boolean; note?: string;
+}
+export interface MindMap { id: string; title: string; updated: number; root: MindNode }
+export interface MindMapInfo { id: string; title: string; updated: number; nodes: number }
+
+/** The Mind Maps window's bridge (window.maps). */
+export interface MapsApi {
+  list(): Promise<MindMapInfo[]>;
+  get(id: string): Promise<MindMap | null>;
+  save(map: { id: string; root: MindNode }): Promise<MindMap>;
+  create(title: string): Promise<MindMap>;
+  remove(id: string): Promise<void>;
+  /** Ask Claude to grow a node with new ideas (the answer appears on the overlay). */
+  expand(mapId: string, nodeId: string): void;
+  /** Claude changed a map (or one was deleted). */
+  onChanged(cb: (id: string) => void): () => void;
+  /** Show this map (opened from a tool or the panel). */
+  onShow(cb: (id: string) => void): () => void;
+  close(): void;
+  minimize(): void;
+  toggleMaximize(): void;
+}
+
+export interface CalendarInfo { id: string; name: string; color: string }
+
 export interface OverlayApi {
   onOpen(cb: (o: OverlayOpen) => void): () => void;
   onChat(cb: (e: ChatEvent) => void): () => void;
@@ -167,4 +202,6 @@ export interface OverlayApi {
   idle(): void;
   /** Open Ghostline's panel (account, settings). */
   openPanel(): void;
+  /** The schedule for other days (◂ TODAY ▸ on a schedule card). */
+  schedule(from: string, to: string): Promise<import('./visuals').ScheduleData>;
 }

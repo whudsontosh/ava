@@ -5,7 +5,7 @@
   const api = window.overlay;
   const layer = document.getElementById('layer')!;
   const marksLayer = document.getElementById('marks')!;
-  const KIND_NAME: Record<Visual['kind'], string> = { card: 'NOTE', mindmap: 'MIND MAP', flow: 'FLOW', chart: 'CHART', timeline: 'TIMELINE', table: 'TABLE', steps: 'DEMO', model: 'MODEL' };
+  const KIND_NAME: Record<Visual['kind'], string> = { card: 'NOTE', mindmap: 'MIND MAP', flow: 'FLOW', chart: 'CHART', timeline: 'TIMELINE', table: 'TABLE', steps: 'DEMO', model: 'MODEL', schedule: 'SCHEDULE' };
   const WIDTH: Record<'small' | 'normal' | 'large', number> = { small: 300, normal: 390, large: 520 };
   const GAP = 14;
   const ASK_W = 400;
@@ -265,9 +265,12 @@
   });
 
   function showVisual(v: Visual, near: HTMLElement) {
-    const width = WIDTH[v.size ?? 'normal'];
+    // The schedule gets its own big display, centred and kept on screen until closed.
+    const sched = v.kind === 'schedule';
+    if (sched) layer.querySelectorAll<HTMLElement>('.panel.v-schedule').forEach(closePanel);
+    const width = sched ? Math.min(760, view.width - 2 * GAP) : WIDTH[v.size ?? 'normal'];
     const n = String(++serial).padStart(2, '0');
-    const { el, body } = panel({ kind: `${KIND_NAME[v.kind]} · ${n}`, title: v.title ?? '', width, cls: `visual v-${v.kind}` });
+    const { el, body } = panel({ kind: `${KIND_NAME[v.kind]} · ${n}`, title: v.title ?? '', width, cls: `visual v-${v.kind}${sched ? ' pinned' : ''}` });
     el.style.left = '-9999px';
     try {
       const cleanup = window.GL.render[v.kind]?.(body, v, width - 28);
@@ -277,6 +280,13 @@
       console.error(err);
     }
     requestAnimationFrame(() => {
+      if (sched) {
+        el.querySelector('.p-tools .p-btn')!.textContent = '◆';
+        el.style.left = Math.round((view.width - el.offsetWidth) / 2) + 'px';
+        el.style.top = Math.max(GAP, Math.round((view.height - Math.min(el.offsetHeight, view.height - 2 * GAP)) / 2.4)) + 'px';
+        el.classList.add('in');
+        return;
+      }
       const r = rectOf(near);
       place(el, { x: r.x + r.w / 2, y: r.y + r.h / 2 });
       el.classList.add('in');
@@ -508,6 +518,7 @@
       case 'reminder': showReminder(e.text); break;
       case 'select': startSelect(e.image); break;
       case 'status': showStatus(e.text); break;
+      case 'visual': showVisual(e.visual, document.body); break;
       case 'voice':
         if (e.state === 'listening') void startListening(cursor);
         else if (e.state === 'transcribing') {

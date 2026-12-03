@@ -44,6 +44,11 @@
           <button type="button" class="chip" id="ask-area" title="Ask about an area of the screen (Ctrl+Shift+A)">AREA</button>
         </form>
 
+        <div class="quick">
+          <button class="qbtn" id="open-schedule" title="Your next 7 days, from your calendar"><b>▦</b>MY SCHEDULE</button>
+          <button class="qbtn" id="open-maps" title="Your saved mind maps"><b>✦</b>MIND MAPS</button>
+        </div>
+
         <section class="block">
           <h2>AT YOUR CURSOR</h2>
           <ul class="keys" id="keys">
@@ -149,6 +154,21 @@
             <button class="btn" id="mcp-edit">EDIT</button>
           </div>
           <p class="state" id="mcp-state"></p>
+        </section>
+
+        <section class="block">
+          <h2>CALENDARS</h2>
+          <p class="dim small">Your schedule comes from the Google Calendar connected to your Claude account. To add another calendar (Outlook, iCloud, a shared one), paste its private iCal link. It's stored encrypted.</p>
+          <ul class="list cals" id="cals"></ul>
+          <form class="acct" id="cal-form" autocomplete="off">
+            <input id="cal-name" placeholder="Name (optional)" spellcheck="false" />
+            <input id="cal-url" type="password" placeholder="https://… or webcal://… (.ics link)" spellcheck="false" />
+            <div class="row">
+              <button type="submit" class="btn">ADD CALENDAR</button>
+              <button type="button" class="link" id="cal-help">Where do I find this?</button>
+            </div>
+          </form>
+          <p class="state" id="cal-state"></p>
         </section>
 
         <section class="block">

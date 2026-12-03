@@ -353,5 +353,98 @@
     return () => clearTimeout(timer);
   };
 
+
+  // ---- schedule (a table of your days, from your calendars; ◂ TODAY ▸ moves through them) -------------------
+  R.schedule = (host, v0: Extract<Visual, { kind: 'schedule' }>) => {
+    const root = el('div', 'v-sched', undefined, host);
+    let v = v0, busy = false;
+    const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const rangeLabel = (a: Date, b: Date) => {
+      const o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+      return +a === +b ? a.toLocaleDateString(undefined, { weekday: 'long', ...o }) : `${a.toLocaleDateString(undefined, o)} – ${b.toLocaleDateString(undefined, { ...o, year: 'numeric' })}`;
+    };
+
+    async function go(from: Date, to: Date) {
+      if (busy || !window.overlay?.schedule) return;
+      busy = true; root.classList.add('loading');
+      try { v = { ...v, ...(await window.overlay.schedule(iso(from), iso(to))) }; draw(); }
+      catch (e) { console.error(e); }
+      finally { busy = false; root.classList.remove('loading'); }
+    }
+
+    function draw() {
+      root.replaceChildren();
+      const from = parse(v.from), to = parse(v.to);
+      const span = Math.round((+to - +from) / 86_400_000) + 1;
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+
+      const nav = el('div', 'sc-nav', undefined, root);
+      const prev = el('button', 'st-btn', '◂', nav); prev.title = `Previous ${span} day${span > 1 ? 's' : ''}`;
+      el('span', 'sc-range', rangeLabel(from, to), nav);
+      const now = el('button', 'st-btn sc-today', 'TODAY', nav); now.title = 'Back to today';
+      const next = el('button', 'st-btn', '▸', nav); next.title = `Next ${span} day${span > 1 ? 's' : ''}`;
+      prev.onclick = () => go(addDays(from, -span), addDays(to, -span));
+      next.onclick = () => go(addDays(from, span), addDays(to, span));
+      now.onclick = () => go(today, addDays(today, span - 1));
+
+      if (v.calendars.length) {
+        const legend = el('div', 'sc-legend', undefined, root);
+        for (const c of v.calendars) { const s = el('span', '', c.name, legend); s.style.setProperty('--c', toneColor(c.color as Tone, 'teal')); }
+      }
+
+      const wrapEl = el('div', 'v-table-wrap sc-wrap', undefined, root);
+      const t = el('table', 'v-table sc-table', undefined, wrapEl);
+      const hr = el('tr', '', undefined, el('thead', '', undefined, t));
+      ['DATE', 'TIME', 'EVENT', 'WHERE'].forEach((c) => el('th', '', c, hr));
+      const tb = el('tbody', '', undefined, t);
+      const seen = new Set<object>();
+      for (let i = 0; i < span; i++) {
+        const d0 = addDays(from, i), d1 = addDays(from, i + 1);
+        const evs = v.events.filter((e) => { const s = new Date(e.start), en = new Date(e.end); return s < d1 && (en > d0 || +s === +d0); });
+        evs.forEach((e) => seen.add(e));
+        const isToday = +d0 === +today;
+        // Overlapping timed events on the same day are flagged.
+        const clash = new Set<number>();
+        const timed = evs.map((e, k) => ({ k, s: +new Date(e.start), en: +new Date(e.end), all: e.allDay })).filter((x) => !x.all);
+        for (const a of timed) for (const b of timed) if (a.k < b.k && a.s < b.en && b.s < a.en) { clash.add(a.k); clash.add(b.k); }
+        const rows = Math.max(1, evs.length);
+        for (let r = 0; r < rows; r++) {
+          const tr = el('tr', `${isToday ? 'today' : ''} ${r === 0 ? 'day-start' : ''} ${d0.getDay() % 6 === 0 ? 'weekend' : ''}`, undefined, tb);
+          if (r === 0) {
+            const th = el('th', 'sc-date', undefined, tr);
+            th.rowSpan = rows;
+            el('span', 'sc-dow', d0.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase(), th);
+            el('span', 'sc-day', String(d0.getDate()), th);
+            el('span', 'sc-mon', d0.toLocaleDateString(undefined, { month: 'short' }).toUpperCase(), th);
+            if (isToday) el('span', 'sc-now', 'TODAY', th);
+          }
+          const e = evs[r];
+          if (!e) { el('td', 'sc-free', '—', tr); el('td', 'sc-free', 'Nothing scheduled', tr); el('td', '', '', tr); continue; }
+          const s = new Date(e.start), en = new Date(e.end);
+          const when = e.allDay ? 'All day' : s < d0 ? `until ${time(en)}` : `${time(s)}${+en > +s ? ` – ${time(en)}` : ''}`;
+          el('td', 'sc-time', when, tr);
+          const ev = el('td', 'sc-ev', undefined, tr);
+          ev.style.setProperty('--c', toneColor(e.color as Tone, 'teal'));
+          el('span', 'sc-title', e.title, ev);
+          if (e.calendar && v.calendars.length + (v.events.some((x) => x.calendar?.startsWith('Ghostline')) ? 1 : 0) > 1) el('span', 'sc-cal', e.calendar, ev);
+          if (clash.has(r)) { const c = el('span', 'sc-clash', 'OVERLAP', ev); c.title = 'Overlaps another event'; }
+          el('td', 'sc-where', e.location ?? '', tr);
+          const past = en < new Date();
+          if (past) tr.classList.add('past');
+        }
+      }
+      const foot = el('div', 'sc-foot', undefined, root);
+      const total = seen.size;
+      el('span', '', `${total} event${total === 1 ? '' : 's'} · ${span} day${span === 1 ? '' : 's'}`, foot);
+      if (!v.connected) el('div', 'sc-note', 'No calendars connected yet: showing Ghostline reminders only. Add one in Ghostline → Settings → Calendars.', root);
+      for (const p of v.problems) el('div', 'sc-note warn', `Couldn't read ${p}`, root);
+      root.querySelector('tr.today')?.scrollIntoView({ block: 'nearest' });
+    }
+    draw();
+  };
+
   window.GL = { render: R, wrap, toneColor };
 })();

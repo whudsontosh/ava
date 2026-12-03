@@ -70,3 +70,29 @@ export function clearApiKey() {
   delete s.anthropic;
   writeStore(s);
 }
+
+// ---- Other secrets (e.g. private calendar links), encrypted the same way ----------------------------------------
+
+export async function saveSecret(name: string, value: string): Promise<boolean> {
+  if (!(await canEncrypt())) return false;
+  const s = readStore();
+  s[`x:${name}`] = (await safeStorage.encryptStringAsync(value)).toString('base64');
+  writeStore(s);
+  return true;
+}
+
+export async function getSecret(name: string): Promise<string | null> {
+  const enc = readStore()[`x:${name}`];
+  if (!enc || !(await canEncrypt())) return null;
+  try {
+    return (await safeStorage.decryptStringAsync(Buffer.from(enc, 'base64'))).result;
+  } catch {
+    return null;
+  }
+}
+
+export function deleteSecret(name: string) {
+  const s = readStore();
+  delete s[`x:${name}`];
+  writeStore(s);
+}

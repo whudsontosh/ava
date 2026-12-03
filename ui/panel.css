@@ -148,3 +148,12 @@ select option { background: var(--bg-2); }
 
 /* Hidden panel: no ambient animation at all. */
 body.still *, body.still *::before, body.still *::after { animation-play-state: paused !important; }
+
+/* Home: schedule and mind maps */
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 2px; }
+.qbtn { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--line-hi); background: var(--panel); font: 400 8.5px var(--font-display); letter-spacing: .2em; color: var(--ink-2); text-align: left; }
+.qbtn b { font-weight: 400; font-size: 14px; color: var(--ai); }
+.qbtn:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.qbtn:hover b { color: var(--accent); }
+.dim.small { font-size: 11.5px; margin: 0 0 8px; }
+.list.cals li { border-left-color: var(--c, var(--ai)); }

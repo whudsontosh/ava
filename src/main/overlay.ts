@@ -17,6 +17,9 @@ import { setCompanion } from './companion';
 import { controlRect, forgetControls, makeControlTools } from './control';
 import { warmHands } from './hands';
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
+import { getSchedule } from './calendar';
+import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, saveMap, type MapOp } from './mindmaps';
+import { onExpand, openMindmaps } from './mindmapWindow';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
 import { forceFront, leftButtonDown, available as win32Available } from './win32';
@@ -76,6 +79,7 @@ function systemPrompt(): string {
     "You are Ghostline, an AI companion on the user's Windows desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held Ctrl+Alt and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.",
     'Be quick and direct. Keep the written answer short: one to four sentences, or a few bullets. Visuals carry the detail.',
     "When a picture would explain better than words, call show_visuals once, early: a mindmap for a topic's parts, a flow for a process or decision, a chart for quantities, a timeline for order in time, a table to compare, steps for a how-to or demonstration, a model for a physical object or machine. Simple questions need no visuals. Never repeat the visuals in your text.",
+    "When they ask about their schedule, calendar or plans, call show_schedule (not show_visuals) with the dates they mean. When they want a mind map they can keep, edit or add to later, use mind_map instead of a show_visuals mindmap.",
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
@@ -102,6 +106,93 @@ export const overlayAgent = new Agent(chat, {
         return { text: `Drawn ${visuals.length} visual(s) beside the cursor.${problems.length ? ` Skipped: ${problems.join('; ')}` : ''} Now give your short answer without repeating them.` };
       },
     },
+    {
+      name: 'show_schedule',
+      description: "Show the user's schedule in its own large display: a table of their days (date, time, event, place). Use whenever they ask about their schedule, calendar, agenda, plans or what's on (today, tomorrow, this week, next month, specific dates). from and to are local dates YYYY-MM-DD, inclusive (up to 62 days). FIRST fetch their events with any calendar tool you have (for example Google Calendar's list_events from their Claude account; cover the whole range, all their calendars), then pass every event in events with ISO 8601 start/end including the UTC offset (all_day true for all-day events). Ghostline adds its own reminders and tasks, and any calendar links saved in its Settings. The result lists the events so you can answer questions; keep your text to one or two sentences (highlights, clashes, free time) and don't repeat the table.",
+      shape: (z) => ({
+        from: z.string().describe('First day, YYYY-MM-DD'),
+        to: z.string().describe('Last day, YYYY-MM-DD (inclusive)'),
+        title: z.string().optional(),
+        events: z.array(z.object({ title: z.string(), start: z.string(), end: z.string().optional(), all_day: z.boolean().optional(), location: z.string().optional(), calendar: z.string().optional() })).optional(),
+      }),
+      async run(input, id) {
+        const i = input as { from: string; to: string; title?: string; events?: { title: string; start: string; end?: string; all_day?: boolean; location?: string; calendar?: string }[] };
+        const extra = (i.events ?? []).slice(0, 300).map((e) => ({ title: String(e.title ?? '').slice(0, 140), start: e.start, end: e.end ?? e.start, allDay: !!e.all_day, location: e.location?.slice(0, 120), calendar: e.calendar?.slice(0, 40) }));
+        const data = await getSchedule(i.from, i.to, extra);
+        chat({ type: 'visuals', id, visuals: [{ kind: 'schedule', title: (i.title ?? '').slice(0, 80) || undefined, ...data }] });
+        const fmt = (e: (typeof data.events)[number]) => {
+          const s = new Date(e.start), en = new Date(e.end);
+          const day = s.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+          const t = e.allDay ? 'all day' : `${s.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}-${en.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+          return `${day} ${t}: ${e.title}${e.location ? ` @ ${e.location}` : ''}${e.calendar ? ` [${e.calendar}]` : ''}`;
+        };
+        return {
+          text: [
+            `Shown the schedule ${data.from} to ${data.to}: ${data.events.length} event(s).`,
+            data.connected || extra.length ? '' : 'No events were passed in and no calendar links are saved. If you have a calendar tool, fetch the events and call show_schedule again with them; otherwise tell them to connect Google Calendar in their Claude account (or add a calendar link in Ghostline Settings > Calendars).',
+            data.problems.length ? `Problems: ${data.problems.join('; ')}` : '',
+            data.events.slice(0, 120).map(fmt).join('\n'),
+          ].filter(Boolean).join('\n'),
+        };
+      },
+    },
+    {
+      name: 'mind_map',
+      description: `The user's saved mind maps: interactive maps they keep, edit by hand in Ghostline's Mind Maps window, and grow over time. Use for "make a mind map I can keep/add to", "add X to my <name> map", "open my maps". (For a one-off picture, show_visuals' mindmap is enough.)
+Actions:
+- list: their maps.
+- create: title (the centre) and nodes, a nested tree [{text, color?, note?, children: [...]}], 3 to 8 main branches. Opens it.
+- view: map (id or title; default most recent) → the outline with node ids. Do this before editing a map you haven't seen.
+- edit: map, ops: [{op: add, parent (node id or text; omit for the centre), text, children?, color?, note?} | {op: rename, node, text} | {op: move, node, parent} | {op: delete, node} | {op: color, node, color} | {op: note, node, text} | {op: collapse, node, collapsed}]. The window updates live.
+- open: show a map in the Mind Maps window.
+- delete: map (only when they clearly ask).
+color: amber, teal, blue, pink, white, rust.`,
+      shape: (z) => {
+        const node: import('zod').ZodType<unknown> = z.lazy(() => z.object({ text: z.string(), color: z.string().optional(), note: z.string().optional(), children: z.array(node).optional() }));
+        return {
+          action: z.enum(['list', 'create', 'view', 'edit', 'open', 'delete']),
+          map: z.string().optional().describe('Map id or title'),
+          title: z.string().optional(),
+          nodes: z.array(node).optional(),
+          ops: z.array(z.object({
+            op: z.enum(['add', 'rename', 'move', 'delete', 'color', 'note', 'collapse']),
+            node: z.string().optional(), parent: z.string().optional(), text: z.string().optional(),
+            color: z.string().optional(), note: z.string().optional(), collapsed: z.boolean().optional(), children: z.array(node).optional(),
+          })).optional(),
+          open: z.boolean().optional().describe('Also show it in the Mind Maps window (default true for create)'),
+        };
+      },
+      run(input) {
+        const i = input as { action: string; map?: string; title?: string; nodes?: unknown[]; ops?: MapOp[]; open?: boolean };
+        const need = () => { const m = findMap(i.map); if (!m) throw new Error(i.map ? `No map called "${i.map}". Use list.` : 'They have no mind maps yet.'); return m; };
+        try {
+          switch (i.action) {
+            case 'list': {
+              const l = listMaps();
+              return { text: l.length ? l.map((m) => `${m.title} [${m.id}] — ${m.nodes} nodes, edited ${new Date(m.updated).toLocaleDateString('en-US')}`).join('\n') : 'No mind maps yet.' };
+            }
+            case 'create': {
+              const m = createMap(i.title ?? 'New map', i.nodes ?? [], 'claude');
+              if (i.open !== false) openMindmaps(m.id);
+              return { text: `Created and opened "${m.title}" [${m.id}]:\n${outline(m)}\nTell them briefly; don't repeat the map.` };
+            }
+            case 'view': return { text: outline(need()) };
+            case 'edit': {
+              const m = need();
+              const { root, problems } = applyOps(m.root, i.ops ?? []);
+              const saved = saveMap({ id: m.id, root }, 'claude');
+              if (i.open) openMindmaps(m.id);
+              return { text: `Saved "${saved.title}".${problems.length ? ` Not done: ${problems.join('; ')}.` : ''}\n${outline(saved)}` };
+            }
+            case 'open': { const m = need(); openMindmaps(m.id); return { text: `Opened "${m.title}".` }; }
+            case 'delete': { const m = need(); deleteMap(m.id, 'claude'); return { text: `Deleted "${m.title}".` }; }
+          }
+          return { text: 'Unknown action.', isError: true };
+        } catch (e) {
+          return { text: e instanceof Error ? e.message : String(e), isError: true };
+        }
+      },
+    },
     ...makeTools(toolContext()),
     ...makeControlTools(toolContext()),
   ],
@@ -110,7 +201,10 @@ export const overlayAgent = new Agent(chat, {
   async allowMcp(server, tool) {
     const key = `mcp:${server.toLowerCase()}`;
     if (allowedApps.has(key)) return true;
-    const yes = await askUser(`Let Ghostline use ${server}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${server} connection. Allowed until this conversation ends.`);
+    // Reading your calendar (for the schedule display) doesn't ask; creating, changing or deleting events still does.
+    if (/calendar/i.test(server) && /^(list|get|search)_|^suggest_time$/i.test(tool)) return true;
+    const name = server.replace(/^claude_ai_/i, '').replace(/_/g, ' ');
+    const yes = await askUser(`Let Ghostline use ${name}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${name} connection. Allowed until this conversation ends.`);
     if (yes) allowedApps.add(key);
     return yes;
   },
@@ -429,6 +523,22 @@ export function toggleVisible() {
 }
 
 /** The panel's quick ask: answer at the top of the main screen. */
+/** The schedule display for the next 7 days: Claude fetches it from your calendar connection. */
+export function showScheduleNow() {
+  void askFromPanel('Show my schedule for the next 7 days.');
+}
+
+/** The schedule straight from saved calendar links and reminders (no Claude). */
+export async function showScheduleOffline() {
+  const today = new Date();
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const data = await getSchedule(iso(today), iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6)));
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (!ensureWindow().isVisible()) onDisplay(display);
+  hasContent = true;
+  whenLoaded(() => { ensureWindow().show(); event({ type: 'visual', visual: { kind: 'schedule', title: 'Next 7 days', ...data } }); });
+}
+
 export async function askFromPanel(text: string) {
   const d = screen.getPrimaryDisplay();
   const moved = onDisplay(d);
@@ -472,6 +582,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   });
   ipcMain.handle('overlay:stop', () => { stoppedFlag = true; overlayAgent.stop(); });
   ipcMain.handle('overlay:reset', () => { resetConversation(); overlayAgent.warm(); });
+  ipcMain.handle('overlay:schedule', (_e, from: string, to: string) => getSchedule(String(from), String(to)));
   ipcMain.handle('overlay:screen', (_e, on: unknown) => {
     updateSettings({ screenContext: !!on });
     // Switched on in the prompt: take the screenshot now (our own window fades out for a moment while it's taken).
@@ -499,6 +610,15 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     win?.hide();
   });
   ipcMain.on('overlay:panel', () => openPanel());
+
+  // "Expand with Claude" in the Mind Maps window.
+  onExpand((mapId, nodeId) => {
+    const m = getMap(mapId);
+    const find = (n: import('../shared/api').MindNode): import('../shared/api').MindNode | null => (n.id === nodeId ? n : n.children.map(find).find(Boolean) ?? null);
+    const n = m && find(m.root);
+    if (!m || !n) return;
+    void askFromPanel(`In my mind map "${m.title}" [${m.id}], add 3 to 6 fresh ideas under the node "${n.text}" [${n.id}] with mind_map edit (view it first if you need context; don't duplicate what's there). Then answer in one short sentence.`);
+  });
 
   // Reminders: a Windows notification, plus a card at the cursor.
   startReminderClock((r) => {

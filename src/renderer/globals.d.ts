@@ -5,10 +5,15 @@ type OverlayApi = import('../shared/api').OverlayApi;
 type OverlayOpen = import('../shared/api').OverlayOpen;
 type Visual = import('../shared/visuals').Visual;
 type Tone = import('../shared/visuals').Tone;
+type MapsApi = import('../shared/api').MapsApi;
+type MindNode = import('../shared/api').MindNode;
+type MindMap = import('../shared/api').MindMap;
+type MindMapInfo = import('../shared/api').MindMapInfo;
 
 interface Window {
   ghost: GhostApi;
   overlay: OverlayApi;
+  maps: MapsApi;
   GL: GLRegistry;
 }
 

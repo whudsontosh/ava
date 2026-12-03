@@ -32,6 +32,20 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   doing: listening, thinking, talking, using an app.
 - Keep a **history** of recent answers in the panel.
 
+Made for you specifically:
+
+- **Your schedule, on its own display.** Ask "what's my week look like?", "my schedule for the 10th to the 20th",
+  or click *My schedule* in the panel. Claude reads your Google Calendar through the connection on your Claude
+  account (reading never asks; adding or changing events still does), adds Ghostline's reminders and tasks, and
+  shows a big table: date, time, event, place. Today is highlighted, overlaps are flagged, and ◂ TODAY ▸ moves
+  through the days. Other calendars (Outlook, iCloud, shared ones) can be added by their private iCal link in
+  Settings → Calendars, stored encrypted.
+- **Mind maps you keep.** "Make a mind map of my business plan I can add to" opens it in the **Mind Maps** window
+  (also in the panel and the tray menu). Edit it yourself: Tab adds a child, Enter a sibling, F2 or double-click
+  renames, Delete removes, Space folds, drag a node onto another to move it, colours and notes per idea, Ctrl+Z
+  undo. Everything autosaves. Ask Ghostline to "add marketing ideas to my business plan map" or hit
+  *Expand with Claude* on a node, and the window updates live.
+
 ## Install
 
 1. Open the repo's **Releases** page on GitHub and download the newest `Ghostline-Setup-x.y.z.exe`.
@@ -142,6 +156,9 @@ src/main/control.ts     using apps: windows / look / read_window / act, per-app 
 src/main/hands.ts       drives assets/hands.ps1, the Windows UI Automation + SendInput helper (PowerShell)
 src/main/companion.ts   the animated companion window
 src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
+src/main/calendar.ts    schedule: iCal links (ical.js, repeats + time zones), reminders, events Claude passes in
+src/main/mindmaps.ts    saved mind maps (mindmaps/*.json): create, edit by id or text, outline for Claude
+src/main/mindmapWindow.ts  the Mind Maps window
 src/main/history.ts     recent answers (history.json)
 src/main/memory.ts      facts, reminders, scheduled tasks, skills (memory.json) + the clock that fires them
 src/main/voice.ts       speech to text with Windows' recognizer
@@ -160,14 +177,15 @@ src/shared/             types shared by both sides (api.ts, visuals.ts)
 src/renderer/overlay.ts prompt, answer card, rings, Allow? cards, reminders, area select, recording, read-aloud
 src/renderer/panel.ts   the tray panel (Home / Memory / History / Settings)
 src/renderer/companion.ts  the companion's drawing
-src/renderer/visuals2d.ts  mind map, flow, chart, timeline, table, steps, note renderers (SVG/HTML)
+src/renderer/mindmap.ts the Mind Maps editor (SVG tree, pan/zoom, keyboard, drag, undo, autosave)
+src/renderer/visuals2d.ts  mind map, flow, chart, timeline, table, steps, note and schedule renderers
 src/renderer/model3d.ts WebGL renderer for 3D models (no dependencies)
 ui/theme.css            ALL colours, fonts, tones and effects
 ui/overlay.css, panel.css  layouts
 docs/ROAMIES-GUIDE.md   where Roamies solves each feature on Windows
 ```
 
-Your data is in `%APPDATA%\Ghostline\` (`settings.json`, `secrets.json`). Claude Code's sign-in is in `%USERPROFILE%\.claude`.
+Your data is in `%APPDATA%\Ghostline\` (`settings.json`, `secrets.json`, `calendars.json`, `mindmaps\`). Claude Code's sign-in is in `%USERPROFILE%\.claude`.
 **Use a specific model:** set `"modelOverride": "claude-opus-5-5"` (or any model id) in `settings.json` there and restart.
 
 ## Design direction

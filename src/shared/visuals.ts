@@ -31,7 +31,19 @@ export interface ModelPart {
 }
 export interface ModelV extends Base { kind: 'model'; parts: ModelPart[] }
 
-export type Visual = CardV | MindmapV | FlowV | ChartV | TimelineV | TableV | StepsV | ModelV;
+export interface ScheduleEvent {
+  title: string; start: string; end: string; allDay: boolean;
+  location?: string; calendar?: string; color?: string;
+}
+/** A schedule for a range of days (YYYY-MM-DD, inclusive). Made by the show_schedule tool, not show_visuals. */
+export interface ScheduleData {
+  from: string; to: string; events: ScheduleEvent[];
+  calendars: { name: string; color: string }[];
+  problems: string[]; connected: boolean;
+}
+export interface ScheduleV extends Base, ScheduleData { kind: 'schedule' }
+
+export type Visual = CardV | MindmapV | FlowV | ChartV | TimelineV | TableV | StepsV | ModelV | ScheduleV;
 export type VisualKind = Visual['kind'];
 
 export const LIMITS = {

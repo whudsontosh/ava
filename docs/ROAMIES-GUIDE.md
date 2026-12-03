@@ -49,6 +49,16 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 Still to borrow: Windows OCR for text inside images and canvases (`hands-win/src/ocr.rs`), finding controls by visible
 text across apps (`find-text`), and Roamies' voice model (`voice-win/`, Parakeet).
 
+## Ghostline's own (0.5.0)
+
+Not in Roamies; made for one user's needs.
+
+| What | Ghostline |
+|---|---|
+| Schedule display: a pinned, centred table with day navigation | `show_schedule` in `src/main/overlay.ts`, `src/main/calendar.ts`, `R.schedule` in `visuals2d.ts` |
+| Calendar source: Google Calendar via the claude.ai connector (Claude Code loads it); iCal links as a backup | read-only calendar tools auto-allowed in `allowMcp`; `ical.js` for links |
+| Saved, editable mind maps with live Claude edits | `mind_map` tool, `src/main/mindmaps.ts`, `src/main/mindmapWindow.ts`, `src/renderer/mindmap.ts` |
+
 ## Reference: area capture on Windows
 
 | What | Where in Roamies | Ghostline approach |

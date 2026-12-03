@@ -1,7 +1,7 @@
 {
   "name": "ghostline",
   "productName": "Ghostline",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
@@ -12,7 +12,7 @@
     "dev": "npm run build && electron . --dev",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
-    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs",
+    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs",
     "release": "npm version patch -m \"Release v%s\" && git push --follow-tags"
   },
   "build": {
@@ -82,6 +82,7 @@
     "@fontsource/michroma": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "electron-updater": "^6.8.11",
+    "ical.js": "^2.2.1",
     "koffi": "^3.4.0",
     "zod": "^4.6.7"
   },
