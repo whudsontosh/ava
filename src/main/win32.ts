@@ -76,6 +76,11 @@ function hwndOf(win: BrowserWindow): bigint {
   return buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0));
 }
 
+/** Whether the left mouse button is down right now (for walkthroughs that wait for your click). */
+export function leftButtonDown(): boolean {
+  return user32() ? down(0x01) : false;
+}
+
 /** Put the window in front with keyboard focus, even when Windows would rather not. */
 export function forceFront(win: BrowserWindow) {
   const api = user32();

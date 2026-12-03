@@ -4,17 +4,22 @@
 //  - Ctrl+Shift+A: ask about an area. The screen freezes, you drag a rectangle, and its picture goes with the question.
 //  - Hold Ctrl+Alt: talk instead of typing.
 //  - Ctrl+Alt+S: hide or show what's drawn.
-import { app, BrowserWindow, desktopCapturer, ipcMain, Notification, screen, session, type Display, type NativeImage } from 'electron';
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, type Display, type NativeImage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ChatEvent, OverlayEvent, OverlayOpen } from '../shared/api';
 import { accountReady, Agent, type Screenshot } from './agent';
+import { addHistory } from './history';
 import { memoryPrompt, startReminderClock } from './memory';
+import { sdkServers } from './mcp';
 import { getSettings, updateSettings } from './settings';
-import { makeTools, type ShotMeta } from './tools';
+import { setCompanion } from './companion';
+import { controlRect, forgetControls, makeControlTools } from './control';
+import { warmHands } from './hands';
+import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
-import { forceFront } from './win32';
+import { forceFront, leftButtonDown, available as win32Available } from './win32';
 
 const ROOT = path.join(__dirname, '..', '..');
 /** Long edge of screenshots sent to Claude (larger images are scaled down server-side anyway). */
@@ -32,9 +37,36 @@ let lastSent: ShotMeta | null = null;
 /** Ask-about-an-area in progress: the full-resolution frozen screen. */
 let area: { image: NativeImage; display: Display } | null = null;
 const confirms = new Map<string, (allow: boolean) => void>();
+/** Esc during the current answer; apps allowed in this conversation; where the latest look was taken (physical). */
+let stoppedFlag = false;
+const allowedApps = new Set<string>();
+let lastPhys: { x: number; y: number; w: number; h: number; imgW: number; imgH: number } | null = null;
 
-const chat = (e: ChatEvent) => win?.webContents.send('overlay:chat', e);
-const event = (e: OverlayEvent) => win?.webContents.send('overlay:event', e);
+/** The question and answer so far, per reply, for the history. */
+const transcript = new Map<string, { q: string; a: string; visuals: number }>();
+let pendingQuestion = '';
+
+const chat = (e: ChatEvent) => {
+  let tr = transcript.get(e.id);
+  if (!tr && pendingQuestion) { tr = { q: pendingQuestion, a: '', visuals: 0 }; transcript.set(e.id, tr); pendingQuestion = ''; }
+  if (tr) {
+    if (e.type === 'delta') tr.a += e.text;
+    else if (e.type === 'visuals') tr.visuals += e.visuals.length;
+    else { if (e.type === 'done') addHistory(tr.q, tr.a.trim(), tr.visuals); transcript.delete(e.id); }
+  }
+  // The companion follows along: talking while text arrives, happy when done, alert on errors.
+  if (e.type === 'delta') setCompanion(actingNow ? 'acting' : 'talking');
+  else if (e.type === 'done') setCompanion(e.stopped ? 'idle' : 'happy');
+  else if (e.type === 'error') setCompanion('alert');
+  if (win && !win.isDestroyed()) win.webContents.send('overlay:chat', e);
+};
+const event = (e: OverlayEvent) => {
+  if (e.type === 'voice') setCompanion(e.state === 'listening' ? 'listening' : e.state === 'transcribing' ? 'thinking' : 'idle');
+  else if (e.type === 'status') { actingNow = !!e.text; setCompanion(e.text ? 'acting' : 'thinking'); }
+  else if (e.type === 'reminder') setCompanion('alert');
+  if (win && !win.isDestroyed()) win.webContents.send('overlay:event', e);
+};
+let actingNow = false;
 
 function systemPrompt(): string {
   const mem = memoryPrompt();
@@ -45,6 +77,11 @@ function systemPrompt(): string {
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
+    getSettings().allowControl ? [
+      "You can also use the user's apps when they ask you to do something on their computer: windows to see what's open, read_window to get a window's controls (with ids), act to invoke, fill, click, type, press keys and scroll, and look for a screenshot. Prefer control ids (invoke, set_value) over coordinates. Work in small batches and check the screenshot each act returns. Ghostline asks the user before you use each app.",
+      'Before anything that sends a message, posts, buys, pays, deletes or changes account settings, stop and ask the user in your answer instead of doing it. Never type passwords or payment details.',
+      'When they want to learn how to do something rather than have it done, guide them: point_at with wait_for_click, one step at a time.',
+    ].join(' ') : 'If they ask you to click or type in an app for them, tell them they can turn on "Control apps" in Ghostline\'s Settings (it asks before each app). You can still guide them with point_at when a screenshot is attached.',
     mem,
   ].filter(Boolean).join('\n\n');
 }
@@ -63,9 +100,126 @@ export const overlayAgent = new Agent(chat, {
         return { text: `Drawn ${visuals.length} visual(s) beside the cursor.${problems.length ? ` Skipped: ${problems.join('; ')}` : ''} Now give your short answer without repeating them.` };
       },
     },
-    ...makeTools({ event, confirm: askUser, lastShot: () => lastSent }),
+    ...makeTools(toolContext()),
+    ...makeControlTools(toolContext()),
   ],
+  mcpServers: sdkServers,
+  // Your MCP servers: asked once per server per conversation.
+  async allowMcp(server, tool) {
+    const key = `mcp:${server.toLowerCase()}`;
+    if (allowedApps.has(key)) return true;
+    const yes = await askUser(`Let Ghostline use ${server}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${server} connection. Allowed until this conversation ends.`);
+    if (yes) allowedApps.add(key);
+    return yes;
+  },
 });
+
+function toolContext(): ToolContext {
+  return {
+    event,
+    confirm: askUser,
+    lastShot: () => lastSent,
+    look: lookNow,
+    toPhysical: (x, y) => (lastPhys ? { x: Math.round(lastPhys.x + (x / lastPhys.imgW) * lastPhys.w), y: Math.round(lastPhys.y + (y / lastPhys.imgH) * lastPhys.h) } : null),
+    physToOverlay,
+    controlRect,
+    waitForClick,
+    stopped: () => stoppedFlag,
+    status: (text) => {
+      event({ type: 'status', text });
+      holdEscape(!!text);
+      // While acting, every click must reach the app underneath, even where a card is drawn.
+      if (text) win?.setIgnoreMouseEvents(true);
+      else win?.setIgnoreMouseEvents(true, { forward: true });
+    },
+    allowedApps,
+  };
+}
+
+/** A display's position and size in real screen pixels. */
+function physicalBounds(d: Display) {
+  const o = process.platform === 'win32' ? screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }) : { x: d.bounds.x * d.scaleFactor, y: d.bounds.y * d.scaleFactor };
+  return { x: o.x, y: o.y, w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) };
+}
+
+/** Screen pixels → DIP rectangle. */
+function physToDip(r: [number, number, number, number]) {
+  if (process.platform === 'win32') {
+    const d = screen.screenToDipRect(null, { x: r[0], y: r[1], width: r[2], height: r[3] });
+    return { x: d.x, y: d.y, w: d.width, h: d.height };
+  }
+  const k = screen.getPrimaryDisplay().scaleFactor;
+  return { x: r[0] / k, y: r[1] / k, w: r[2] / k, h: r[3] / k };
+}
+
+/** A screenshot now, for the look tool and after actions. Our own window is faded out while it's taken. */
+async function lookNow(near?: [number, number, number, number] | null) {
+  const display = near ? (() => { const d = physToDip(near); return screen.getDisplayNearestPoint({ x: d.x + d.w / 2, y: d.y + d.h / 2 }); })() : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const w = ensureWindow();
+  const visible = w.isVisible();
+  if (visible) { w.setOpacity(0); await new Promise((r) => setTimeout(r, 60)); }
+  const img = await grab(display, SHOT_EDGE);
+  if (visible) w.setOpacity(1);
+  if (!img) return null;
+  const cursor = screen.getCursorScreenPoint();
+  const onThis = displayId === display.id;
+  const rect = { x: 0, y: 0, w: display.bounds.width, h: display.bounds.height };
+  const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
+  const r = toShot(img, rect, local, "Screenshot of the user's screen");
+  if (onThis || !visible) lastSent = r.meta;
+  const pb = physicalBounds(display);
+  lastPhys = { ...pb, imgW: r.meta.imgW, imgH: r.meta.imgH };
+  return { data: r.shot.data, meta: r.meta };
+}
+
+/** Real screen rectangle → overlay coordinates, bringing the overlay to that screen if it's elsewhere. */
+function physToOverlay(r: [number, number, number, number]) {
+  const d = physToDip(r);
+  const display = screen.getDisplayNearestPoint({ x: d.x + d.w / 2, y: d.y + d.h / 2 });
+  const w = ensureWindow();
+  if (displayId !== display.id) { onDisplay(display); }
+  if (!w.isVisible()) { hasContent = true; w.showInactive(); }
+  const b = w.getBounds();
+  return { x: d.x - b.x, y: d.y - b.y, w: d.w, h: d.h };
+}
+
+/** Wait until the user clicks inside an overlay rectangle (the click still goes to the app underneath). */
+function waitForClick(r: { x: number; y: number; w: number; h: number }, timeoutMs: number): Promise<'clicked' | 'timeout' | 'stopped' | 'unsupported'> {
+  if (!win32Available()) return Promise.resolve('unsupported');
+  const b = ensureWindow().getBounds();
+  const pad = 10;
+  const box = { x: b.x + r.x - pad, y: b.y + r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
+  holdEscape(true);
+  return new Promise<'clicked' | 'timeout' | 'stopped' | 'unsupported'>((resolve) => {
+    const until = Date.now() + timeoutMs;
+    let was = leftButtonDown();
+    let pressedInside = false;
+    const t = setInterval(() => {
+      if (stoppedFlag) { clearInterval(t); return resolve('stopped'); }
+      if (Date.now() > until) { clearInterval(t); return resolve('timeout'); }
+      const down = leftButtonDown();
+      if (down && !was) {
+        const p = screen.getCursorScreenPoint();
+        pressedInside = p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h;
+      }
+      if (!down && was && pressedInside) { clearInterval(t); return resolve('clicked'); }
+      was = down;
+    }, 25);
+  }).finally(() => holdEscape(false));
+}
+
+/**
+ * While Ghostline is acting in another app (or waiting for a click), that app has the keyboard, so Esc is claimed
+ * system-wide to stop it, and given back as soon as it's done.
+ */
+let escHeld = 0;
+function holdEscape(on: boolean) {
+  escHeld = Math.max(0, escHeld + (on ? 1 : -1));
+  const want = escHeld > 0;
+  const has = globalShortcut.isRegistered('Escape');
+  if (want && !has) globalShortcut.register('Escape', () => { stoppedFlag = true; overlayAgent.stop(); event({ type: 'status', text: null }); });
+  else if (!want && has) globalShortcut.unregister('Escape');
+}
 
 function askUser(title: string, detail: string): Promise<boolean> {
   const id = randomUUID();
@@ -232,6 +386,14 @@ async function areaChosen(rect: { x: number; y: number; w: number; h: number } |
   });
 }
 
+/** Forget the conversation: Claude's memory of it, apps allowed in it, screenshots and control ids. */
+export function resetConversation() {
+  lastSent = null; lastPhys = null; stoppedFlag = false;
+  allowedApps.clear();
+  forgetControls();
+  overlayAgent.clear();
+}
+
 /** Hold Ctrl+Alt: start listening at the cursor. */
 export async function voiceStart() {
   if (!getSettings().holdToTalk) return;
@@ -287,13 +449,23 @@ export function setupOverlay(opts: { openPanel: () => void }) {
 
   ipcMain.handle('overlay:ask', async (_e, text: unknown, withScreen: unknown) => {
     const t = String(text ?? '').trim().slice(0, 20_000);
+    pendingQuestion = t;
     const p = withScreen ? await (pending ?? Promise.resolve(null)) : null;
     pending = null;
-    if (p) lastSent = p.meta;
+    stoppedFlag = false;
+    setCompanion('thinking');
+    if (p) {
+      lastSent = p.meta;
+      const d = screen.getDisplayNearestPoint({ x: (ensureWindow().getBounds().x) + 5, y: ensureWindow().getBounds().y + 5 });
+      const pb = physicalBounds(d);
+      // The picture covers the whole screen (or the selected area): map its pixels back to real screen pixels.
+      const k = pb.w / d.bounds.width;
+      lastPhys = { x: pb.x + p.meta.rect.x * k, y: pb.y + p.meta.rect.y * k, w: p.meta.rect.w * k, h: p.meta.rect.h * k, imgW: p.meta.imgW, imgH: p.meta.imgH };
+    }
     return overlayAgent.send(t, p?.shot);
   });
-  ipcMain.handle('overlay:stop', () => overlayAgent.stop());
-  ipcMain.handle('overlay:reset', () => { lastSent = null; overlayAgent.clear(); overlayAgent.warm(); });
+  ipcMain.handle('overlay:stop', () => { stoppedFlag = true; overlayAgent.stop(); });
+  ipcMain.handle('overlay:reset', () => { resetConversation(); overlayAgent.warm(); });
   ipcMain.handle('overlay:screen', (_e, on: unknown) => { updateSettings({ screenContext: !!on }); });
   ipcMain.on('overlay:confirm', (_e, id: unknown, allow: unknown) => confirms.get(String(id))?.(!!allow));
   ipcMain.on('overlay:area', (_e, rect: unknown) => {
@@ -308,6 +480,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     event({ type: 'voice', state: 'idle', text: r.text, error: r.error });
   });
   ipcMain.on('overlay:interactive', (_e, on: unknown) => {
+    if (actingNow) return; // stays click-through while Ghostline is using an app
     win?.setIgnoreMouseEvents(!on, { forward: true });
   });
   ipcMain.on('overlay:idle', () => {
@@ -319,6 +492,12 @@ export function setupOverlay(opts: { openPanel: () => void }) {
 
   // Reminders: a Windows notification, plus a card at the cursor.
   startReminderClock((r) => {
+    if (r.task) {
+      // A scheduled task: answer it now, at the top of the main screen.
+      new Notification({ title: 'Ghostline', body: `Working on: ${r.text}` }).show();
+      void askFromPanel(r.task);
+      return;
+    }
     new Notification({ title: 'Ghostline reminder', body: r.text }).show();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
@@ -327,7 +506,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     whenLoaded(() => { ensureWindow().showInactive(); event({ type: 'reminder', id: r.id, text: r.text }); });
   });
 
-  // Start Claude Code now, so the first question doesn't wait for it.
-  setTimeout(() => overlayAgent.warm(), 1500);
+  // Start Claude Code (and the app-control helper, if it's on) now, so the first question doesn't wait for them.
+  setTimeout(() => { overlayAgent.warm(); if (getSettings().allowControl) warmHands(); }, 1500);
   app.on('before-quit', () => { overlayAgent.clear(); win?.destroy(); });
 }

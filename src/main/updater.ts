@@ -25,7 +25,7 @@ export const onUpdateChange = (cb: (u: UpdateState) => void) => { listeners.push
 function set(next: UpdateState) {
   state = next;
   for (const cb of listeners) cb(state);
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update:state', state);
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('update:state', state);
 }
 
 function readToken(): string | null {

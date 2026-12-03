@@ -7,8 +7,12 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notific
 import path from 'node:path';
 import type { AppInfo, AuthStatus, PanelSettings } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
+import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
-import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, setupOverlay, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { warmHands } from './hands';
+import { applyCompanion, setupCompanion } from './companion';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
 import { currentModel, getSettings, updateSettings } from './settings';
 import { watchKeys } from './tap';
@@ -29,6 +33,11 @@ let panel: BrowserWindow | null = null;
 let lastHidden = 0;
 let stopKeys: (() => void) | null = null;
 
+/** Send to the panel page, unless the window is gone (e.g. while quitting). */
+function toPanel(channel: string) {
+  if (panel && !panel.isDestroyed()) panel.webContents.send(channel);
+}
+
 // One copy only: launching it again just opens the panel.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -48,13 +57,15 @@ function start() {
   createPanel();
   createTray();
   setupOverlay({ openPanel: () => showPanel() });
+  setupCompanion();
   registerShortcuts();
   startKeys();
   wireIpc();
   startUpdater();
   onUpdateChange(() => rebuildTrayMenu());
-  onClaudeAuthChange(() => panel?.webContents.send('auth:changed'));
-  onMemoryChange(() => panel?.webContents.send('memory:changed'));
+  onClaudeAuthChange(() => toPanel('auth:changed'));
+  onMemoryChange(() => toPanel('memory:changed'));
+  onHistoryChange(() => toPanel('history:changed'));
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
@@ -205,7 +216,8 @@ function panelSettings(): PanelSettings {
   const s = getSettings();
   return {
     speed: s.speed, speak: s.speak, voice: s.voice, holdToTalk: s.holdToTalk, tapToAsk: s.tapToAsk,
-    screenContext: s.screenContext, allowOpen: s.allowOpen, openAtLogin: app.getLoginItemSettings().openAtLogin,
+    screenContext: s.screenContext, allowOpen: s.allowOpen, allowControl: s.allowControl, companion: s.companion,
+    openAtLogin: app.getLoginItemSettings().openAtLogin,
   };
 }
 
@@ -217,9 +229,9 @@ async function authStatus(): Promise<AuthStatus> {
 
 /** The account or model changed: restart the conversation so the next answer uses it. */
 function restartAgent() {
-  overlayAgent.clear();
+  resetConversation();
   overlayAgent.warm();
-  panel?.webContents.send('auth:changed');
+  toPanel('auth:changed');
 }
 
 function wireIpc() {
@@ -249,9 +261,15 @@ function wireIpc() {
         if (value === 'fast' || value === 'balanced' || value === 'best') { updateSettings({ speed: value }); restartAgent(); }
         break;
       case 'voice': updateSettings({ voice: String(value ?? '').slice(0, 200) }); break;
-      case 'speak': case 'holdToTalk': case 'tapToAsk': case 'screenContext': case 'allowOpen':
+      case 'companion':
+        if (value === 'off' || value === 'corner' || value === 'cursor') { updateSettings({ companion: value }); applyCompanion(); }
+        break;
+      case 'speak': case 'holdToTalk': case 'tapToAsk': case 'screenContext': case 'allowOpen': case 'allowControl':
         updateSettings({ [key]: !!value });
         if (key === 'holdToTalk' || key === 'tapToAsk') startKeys();
+        // Claude's instructions mention what it may do, so a new permission starts a fresh conversation.
+        if (key === 'allowControl' || key === 'allowOpen') restartAgent();
+        if (key === 'allowControl' && value) warmHands();
         break;
       case 'openAtLogin':
         // Only the installed copy registers itself (a dev run would register Electron).
@@ -263,6 +281,12 @@ function wireIpc() {
 
   ipcMain.handle('memory:list', () => listMemory());
   ipcMain.handle('memory:forget', (_e, id: unknown) => { forget(String(id ?? '')); });
+  ipcMain.handle('mcp:list', () => listServers());
+  ipcMain.handle('mcp:enable', (_e, name: unknown, on: unknown) => { setServerEnabled(String(name), !!on); restartAgent(); return listServers(); });
+  ipcMain.handle('mcp:import', () => { const r = importFromClaudeDesktop(); if (r.added.length) restartAgent(); return r; });
+  ipcMain.on('mcp:open', () => openMcpFile());
+  ipcMain.handle('history:list', () => listHistory());
+  ipcMain.handle('history:clear', () => clearHistory());
   ipcMain.on('panel:ask', (_e, text: unknown) => {
     const t = String(text ?? '').trim().slice(0, 5000);
     if (!t) return;

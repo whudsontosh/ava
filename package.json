@@ -1,7 +1,7 @@
 {
   "name": "ghostline",
   "productName": "Ghostline",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
@@ -12,7 +12,7 @@
     "dev": "npm run build && electron . --dev",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
-    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs",
+    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs",
     "release": "npm version patch -m \"Release v%s\" && git push --follow-tags"
   },
   "build": {
@@ -32,7 +32,8 @@
     "asarUnpack": [
       "node_modules/koffi/**",
       "node_modules/@koromix/**",
-      "node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+      "node_modules/@anthropic-ai/claude-agent-sdk-*/**",
+      "assets/hands.ps1"
     ],
     "extraResources": [
       {

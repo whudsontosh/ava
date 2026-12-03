@@ -33,10 +33,21 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 | Opening apps, sites and files, off until enabled, asking first | `open` in `sidecar/tools.mjs`, `sidecar/safety.mjs` | `open` + `classify()` in `src/main/tools.ts`, the Allow? card |
 | Show/hide shortcut, Esc to stop | `src-tauri/src/main.rs` | `Ctrl+Alt+S`, Esc in the overlay |
 
-Still to borrow: the animated companion characters (`roamies/jarvis.js`, `roamies/sidekick` code), walkthroughs that
-wait for your click (`INK_WAIT` in `src-tauri/src/main.rs`), MCP connections (`sidecar/mcp.mjs`), scheduled jobs
-(`sidecar/jobs.mjs`), skills (`sidecar/skills.mjs`), and clicking/typing in other apps (`hands-win/src/act.rs`,
-`uia.rs`, `ocr.rs`; Roamies itself only ships this on macOS so far).
+## Done in 0.4.0
+
+| What | Where in Roamies | Ghostline |
+|---|---|---|
+| Seeing windows, reading controls, clicking/typing/scrolling in apps | `hands-win/src/` (`uia.rs`, `act.rs`, `win.rs`, `capture.rs`) | `assets/hands.ps1` (UI Automation + SendInput in PowerShell), `src/main/hands.ts`, `src/main/control.ts` |
+| Apps it never touches (`HANDS_OFF`), no typing into password fields | `hands-win/src/logic.rs`, `act.rs` | `$HANDS_OFF`, `IsPassword` checks in `hands.ps1` |
+| Borrowing and returning the cursor | `act.rs` ("borrow"/"return") | cursor restored after each click/scroll in `hands.ps1` |
+| Walkthroughs that wait for your click | `INK_WAIT` in `src-tauri/src/main.rs` | `point_at` with `wait_for_click`, `waitForClick()` in `src/main/overlay.ts` |
+| Animated companion characters | `roamies/jarvis.js`, `roamies/12-sidekick.js` | `src/main/companion.ts`, `src/renderer/companion.ts` (an original wisp) |
+| MCP connections, import from Claude Desktop | `sidecar/mcp.mjs` | `src/main/mcp.ts`, `canUseTool` in `agent.ts` |
+| Scheduled jobs | `sidecar/jobs.mjs` | `schedule_task` (reminders with a task) |
+| Skills | `sidecar/skills.mjs` | `save_skill` / `use_skill` in `memory.ts` |
+
+Still to borrow: Windows OCR for text inside images and canvases (`hands-win/src/ocr.rs`), finding controls by visible
+text across apps (`find-text`), and Roamies' voice model (`voice-win/`, Parakeet).
 
 ## Reference: area capture on Windows
 

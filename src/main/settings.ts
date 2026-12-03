@@ -18,6 +18,10 @@ export interface Settings {
   holdToTalk: boolean;
   /** Let Claude open apps, websites and files (it still asks each time). */
   allowOpen: boolean;
+  /** Let Claude use apps: read their controls, click, type (it asks before each app). */
+  allowControl: boolean;
+  /** The animated companion: off, in the corner above the clock, or following the cursor. */
+  companion: 'off' | 'corner' | 'cursor';
   /** Set once the tray icon has been moved next to the clock on Windows 11. */
   trayPromoted: boolean;
   /** Global show/hide shortcut, in Electron accelerator syntax. */
@@ -40,6 +44,8 @@ const DEFAULTS: Settings = {
   voice: '',
   holdToTalk: true,
   allowOpen: false,
+  allowControl: false,
+  companion: 'corner',
   trayPromoted: false,
   hotkey: 'Control+Alt+Space',
   hideOnBlur: true,

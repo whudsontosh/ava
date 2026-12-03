@@ -16,9 +16,21 @@ It lives as a small button in the tray next to the clock. Everything else happen
 | Click the tray button / **Ctrl+Alt+Space** | The panel: sign-in, memory, settings |
 
 Answers appear right at the cursor with visuals Claude picks for the question: mind maps, flow diagrams, charts,
-timelines, tables, step-by-step demos and 3D models. On screen questions it **rings the exact buttons** to click.
-It **remembers** things you tell it, sets **reminders** (notification plus a card at the cursor), can **read answers
-aloud** with a Windows voice, and can **open sites, files and apps** (off until you turn it on; it asks every time).
+timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
+
+- **Use your apps** (Settings → *Control apps*): see what's open, read a window's buttons and fields, then click,
+  type, press keys and scroll for you, checking a screenshot after each batch. It asks before it uses each app,
+  Esc stops it, and it never touches terminals, system tools, credential prompts, password managers or password fields.
+- **Walk you through things**: it rings the button to click, waits for you to click it, then points at the next step.
+- **Point at things** on your screen when you let it see it (Tab in the prompt, or Ctrl+Shift+A for an area).
+- **Remember** what you tell it, set **reminders**, run **scheduled tasks** ("every weekday at 8, summarize the
+  news"), and save **skills** ("remember how to do this").
+- **Talk and listen**: hold Ctrl+Alt to speak; answers can be read aloud.
+- **Open sites, files and apps** (off until you turn it on; asks every time).
+- **Use your MCP connections** (Settings → *Connections*, or import them from Claude Desktop), asking before each one.
+- Keep you company: a small animated **companion** sits by the clock (or follows your cursor) and shows what it's
+  doing: listening, thinking, talking, using an app.
+- Keep a **history** of recent answers in the panel.
 
 ## Install
 
@@ -125,8 +137,13 @@ your question ─▶ agent.ts ─▶ Agent SDK ─▶ Claude Code ─▶ Claude
 ```
 src/main/main.ts        tray button, panel window, shortcuts, IPC
 src/main/overlay.ts     cursor overlay: prompt, area select, voice, screenshots, reminders, the Claude conversation
-src/main/tools.ts       remember / forget / set_reminder / point_at / open (with its safety checks)
-src/main/memory.ts      facts and reminders (%APPDATA%\Ghostline\memory.json) + the reminder clock
+src/main/tools.ts       remember / forget / set_reminder / schedule_task / skills / point_at (+ walkthroughs) / open
+src/main/control.ts     using apps: windows / look / read_window / act, per-app permission, Esc to stop
+src/main/hands.ts       drives assets/hands.ps1, the Windows UI Automation + SendInput helper (PowerShell)
+src/main/companion.ts   the animated companion window
+src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
+src/main/history.ts     recent answers (history.json)
+src/main/memory.ts      facts, reminders, scheduled tasks, skills (memory.json) + the clock that fires them
 src/main/voice.ts       speech to text with Windows' recognizer
 src/main/wintray.ts     puts the tray button next to the clock on Windows 11
 src/main/agent.ts       Claude conversation through the Agent SDK: streaming, tools, screenshots, stop/reset
@@ -141,7 +158,8 @@ src/main/settings.ts    settings.json
 src/preload/            the only bridges from the pages to the app (window.ghost, window.overlay)
 src/shared/             types shared by both sides (api.ts, visuals.ts)
 src/renderer/overlay.ts prompt, answer card, rings, Allow? cards, reminders, area select, recording, read-aloud
-src/renderer/panel.ts   the tray panel (Home / Memory / Settings)
+src/renderer/panel.ts   the tray panel (Home / Memory / History / Settings)
+src/renderer/companion.ts  the companion's drawing
 src/renderer/visuals2d.ts  mind map, flow, chart, timeline, table, steps, note renderers (SVG/HTML)
 src/renderer/model3d.ts WebGL renderer for 3D models (no dependencies)
 ui/theme.css            ALL colours, fonts, tones and effects
@@ -167,11 +185,18 @@ should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `-
 2. ~~Cursor prompt (Ctrl+Shift tap) with overlay answers and visuals~~ ✅
 3. ~~Sign in with Claude, installer, auto-update~~ ✅
 4. ~~Tray button + panel, area questions, voice in/out, pointing on screen, memory, reminders, opening things~~ ✅ (0.3.0)
-5. **Next:** an animated on-screen companion, MCP servers (Spotify, calendar, Home Assistant), clicking and typing in
-   other apps (Roamies only does this on macOS so far), walkthroughs that wait for your click.
+5. ~~Using apps (click, type, keys, scroll), walkthroughs that wait for your click, companion, scheduled tasks,
+   skills, MCP connections, history~~ ✅ (0.4.0)
+6. **Next:** reading text off images/canvases with Windows OCR (for apps without accessible controls), a better
+   speech model (local Whisper), rebindable shortcuts, more companion characters.
 
 ## Privacy and security
 
+- Using apps is off until you switch it on, asks before each app (per conversation), shows a "USING …" banner while
+  it works, and stops on Esc. The helper refuses terminals, Registry Editor, Task Manager, Settings, credential and
+  UAC prompts, password managers, Windows Search and Ghostline itself, never types into password fields, and won't
+  press Win+R, Win+X or Ctrl+Alt+Del. Claude is told to ask you before anything that sends, buys, posts or deletes.
+- MCP servers you connect run through Claude Code; Ghostline asks before Claude first uses each one in a conversation.
 - Opening apps, sites and files is off until you switch it on, then asks every time. Only plain web links, existing
   files and folders, and app names are accepted; programs and scripts are never run by path.
 - Memory stays in `%APPDATA%\Ghostline\memory.json` on this PC; forget anything from the Memory tab.

@@ -14,8 +14,9 @@
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('.tabs button')];
   function showTab(name: string) {
     tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-    for (const p of ['home', 'memory', 'settings']) $(`page-${p}`).hidden = p !== name;
+    for (const p of ['home', 'memory', 'history', 'settings']) $(`page-${p}`).hidden = p !== name;
     if (name === 'memory') void loadMemory();
+    if (name === 'history') void loadHistory();
     if (name === 'home') setTimeout(() => $<HTMLInputElement>('ask-text').focus(), 0);
   }
   tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab!)));
@@ -86,11 +87,12 @@
 
   // ---- memory --------------------------------------------------------------------------------------------------
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  function item(main: string, opts: { when?: string; rep?: string; id: string }) {
+  function item(main: string, opts: { when?: string; rep?: string; id: string; desc?: string }) {
     const li = document.createElement('li');
     if (opts.when) { const w = document.createElement('span'); w.className = 'when'; w.textContent = opts.when; li.append(w); }
     const t = document.createElement('span'); t.className = 'what'; t.textContent = main;
     if (opts.rep) { const r = document.createElement('span'); r.className = 'rep'; r.textContent = ` · ${opts.rep}`; t.append(r); }
+    if (opts.desc) { const d = document.createElement('span'); d.className = 'desc'; d.textContent = opts.desc; t.append(d); }
     const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Forget'; x.setAttribute('aria-label', 'Forget');
     x.addEventListener('click', async () => { await g.forget(opts.id); await loadMemory(); });
     li.append(t, x);
@@ -98,24 +100,70 @@
   }
   async function loadMemory() {
     const m = await g.memory();
-    $('mem-reminders').replaceChildren(...m.reminders.map((r) => item(r.text, { when: when(r.due), rep: r.repeat, id: r.id })));
+    const label = (r: { text: string; task?: string }) => (r.task ? `⟳ ${r.text}` : r.text);
+    $('mem-reminders').replaceChildren(...m.reminders.map((r) => item(label(r), { when: when(r.due), rep: r.repeat, id: r.id, desc: r.task })));
+    $('mem-skills').replaceChildren(...m.skills.map((k) => item(k.name, { id: k.id, desc: k.description })));
+    $('mem-skills-empty').hidden = m.skills.length > 0;
     $('mem-facts').replaceChildren(...m.facts.map((f) => item(f.text, { id: f.id })));
     $('mem-facts').classList.add('facts');
     $('mem-reminders-empty').hidden = m.reminders.length > 0;
     $('mem-facts-empty').hidden = m.facts.length > 0;
     // Home: the next three reminders.
-    $('upnext').replaceChildren(...m.reminders.slice(0, 3).map((r) => item(r.text, { when: when(r.due), rep: r.repeat, id: r.id })));
+    $('upnext').replaceChildren(...m.reminders.slice(0, 3).map((r) => item(label(r), { when: when(r.due), rep: r.repeat, id: r.id })));
     $('upnext-block').hidden = m.reminders.length === 0;
   }
   g.onMemory(() => void loadMemory());
 
+  // ---- MCP connections ---------------------------------------------------------------------------------------
+  function showMcp(list: import('../shared/api').McpServerInfo[]) {
+    $('mcp').replaceChildren(...list.map((m) => {
+      const li = document.createElement('li');
+      const t = document.createElement('span'); t.className = 'what'; t.textContent = m.name;
+      const w = document.createElement('span'); w.className = 'where'; w.textContent = m.where; t.append(w);
+      const tog = document.createElement('label'); tog.className = 'tog';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = m.enabled;
+      box.addEventListener('change', async () => showMcp(await g.mcpEnable(m.name, box.checked)));
+      tog.append(box, document.createElement('i'));
+      li.append(t, tog);
+      return li;
+    }));
+    $('mcp-empty').hidden = list.length > 0;
+  }
+  $('mcp-import').addEventListener('click', async () => {
+    const r = await g.mcpImport();
+    $('mcp-state').textContent = r.error ? r.error.toUpperCase() : r.added.length ? `ADDED ${r.added.join(', ').toUpperCase()}` : 'NOTHING NEW TO IMPORT';
+    showMcp(await g.mcpList());
+  });
+  $('mcp-edit').addEventListener('click', () => g.mcpOpenFile());
+
+  // ---- history -------------------------------------------------------------------------------------------------
+  async function loadHistory() {
+    const list = await g.history();
+    $('hist').replaceChildren(...list.map((h) => {
+      const li = document.createElement('li');
+      const w = document.createElement('span'); w.className = 'h-when'; w.textContent = when(h.at);
+      const q = document.createElement('div'); q.className = 'h-q'; q.textContent = `› ${h.q}`;
+      const a = document.createElement('div'); a.className = 'h-a'; a.textContent = h.a || (h.visuals ? `(${h.visuals} visual${h.visuals > 1 ? 's' : ''})` : '');
+      const copy = document.createElement('button'); copy.className = 'btn h-copy'; copy.textContent = 'COPY';
+      copy.addEventListener('click', (e) => { e.stopPropagation(); void navigator.clipboard.writeText(h.a); copy.textContent = 'COPIED'; setTimeout(() => (copy.textContent = 'COPY'), 1200); });
+      li.append(w, q, a, copy);
+      li.addEventListener('click', () => li.classList.toggle('open'));
+      return li;
+    }));
+    $('hist-empty').hidden = list.length > 0;
+  }
+  $('hist-clear').addEventListener('click', async () => { await g.clearHistory(); await loadHistory(); });
+  g.onHistory(() => { if (!$('page-history').hidden) void loadHistory(); });
+
   // ---- settings ------------------------------------------------------------------------------------------------
   const toggles = [...document.querySelectorAll<HTMLInputElement>('input[data-set]')];
   const speedBtns = [...document.querySelectorAll<HTMLButtonElement>('#speed button')];
+  const compBtns = [...document.querySelectorAll<HTMLButtonElement>('#companion button')];
   function showSettings(s: Settings) {
     settings = s;
     for (const t of toggles) t.checked = !!s[t.dataset.set as keyof Settings];
     speedBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.speed)));
+    compBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.companion)));
     $('key-talk').hidden = !s.holdToTalk;
     ($('voice').parentElement as HTMLElement).hidden = !s.speak;
     const sel = $<HTMLSelectElement>('voice');
@@ -123,6 +171,7 @@
   }
   for (const t of toggles) t.addEventListener('change', async () => showSettings(await g.set(t.dataset.set as keyof Settings, t.checked as never)));
   speedBtns.forEach((b) => b.addEventListener('click', async () => showSettings(await g.set('speed', b.dataset.v as Settings['speed']))));
+  compBtns.forEach((b) => b.addEventListener('click', async () => showSettings(await g.set('companion', b.dataset.v as Settings['companion']))));
 
   // Voices: the Windows voices installed on this PC.
   function fillVoices() {
@@ -173,6 +222,7 @@
     if (!info.tapAvailable) document.querySelector('#keys li')!.firstElementChild!.innerHTML = '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>';
     showSettings(s);
     showUpdate(u);
+    showMcp(await g.mcpList());
     await Promise.all([loadAuth(), loadMemory()]);
   }
   g.onShown(() => {

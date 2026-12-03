@@ -25,6 +25,7 @@
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="home" aria-selected="true">HOME</button>
         <button role="tab" data-tab="memory">MEMORY</button>
+        <button role="tab" data-tab="history">HISTORY</button>
         <button role="tab" data-tab="settings">SETTINGS</button>
       </nav>
 
@@ -66,12 +67,26 @@
         <section class="block">
           <h2>REMINDERS</h2>
           <ul class="list" id="mem-reminders"></ul>
-          <p class="empty" id="mem-reminders-empty">Say “remind me to stretch at 3” and it shows up here.</p>
+          <p class="empty" id="mem-reminders-empty">Say “remind me to stretch at 3”, or “every weekday at 8, summarize the news”.</p>
+        </section>
+        <section class="block">
+          <h2>SKILLS</h2>
+          <ul class="list skills" id="mem-skills"></ul>
+          <p class="empty" id="mem-skills-empty">After Ghostline works something out, say “remember how to do this”.</p>
         </section>
         <section class="block">
           <h2>WHAT GHOSTLINE KNOWS ABOUT YOU</h2>
           <ul class="list" id="mem-facts"></ul>
           <p class="empty" id="mem-facts-empty">Tell it things like “remember I'm learning Rust”. Kept only on this PC.</p>
+        </section>
+      </main>
+
+      <!-- HISTORY -->
+      <main class="page" id="page-history" hidden>
+        <section class="block">
+          <div class="h-head"><h2>RECENT ANSWERS</h2><button class="link" id="hist-clear">Clear</button></div>
+          <ul class="hist" id="hist"></ul>
+          <p class="empty" id="hist-empty">Your questions and Ghostline's answers show up here. Kept only on this PC.</p>
         </section>
       </main>
 
@@ -122,6 +137,27 @@
           <h2>SCREEN AND APPS</h2>
           <label class="tog"><span>See my screen by default <small>(Tab in the prompt toggles it)</small></span><input type="checkbox" data-set="screenContext" /><i></i></label>
           <label class="tog"><span>Open apps, sites and files <small>(asks every time)</small></span><input type="checkbox" data-set="allowOpen" /><i></i></label>
+          <label class="tog"><span>Control apps: click and type <small>(asks before each app · Esc stops)</small></span><input type="checkbox" data-set="allowControl" /><i></i></label>
+        </section>
+
+        <section class="block">
+          <h2>CONNECTIONS (MCP)</h2>
+          <ul class="list mcp" id="mcp"></ul>
+          <p class="empty" id="mcp-empty">Connect apps and services Claude can use (calendar, music, smart home, your own scripts).</p>
+          <div class="row">
+            <button class="btn" id="mcp-import" title="Copy the MCP servers you set up in Claude Desktop">IMPORT FROM CLAUDE</button>
+            <button class="btn" id="mcp-edit">EDIT</button>
+          </div>
+          <p class="state" id="mcp-state"></p>
+        </section>
+
+        <section class="block">
+          <h2>COMPANION</h2>
+          <div class="seg" id="companion" role="radiogroup">
+            <button data-v="off" role="radio">OFF<small>hidden</small></button>
+            <button data-v="corner" role="radio">CORNER<small>by the clock</small></button>
+            <button data-v="cursor" role="radio">CURSOR<small>follows you</small></button>
+          </div>
         </section>
 
         <section class="block">

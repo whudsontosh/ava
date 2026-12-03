@@ -146,7 +146,7 @@
     stopListening(false);
   }
   function maybeIdle() {
-    if (!ask && !listening && !selecting && !layer.querySelector('.panel:not(.closing)') && !marksLayer.childElementCount) { setInteractive(false); api.idle(); }
+    if (!ask && !listening && !selecting && !banner && !layer.querySelector('.panel:not(.closing)') && !marksLayer.childElementCount) { setInteractive(false); api.idle(); }
   }
 
   // ---- the prompt at the cursor -------------------------------------------------------------------------------
@@ -485,6 +485,21 @@
     return buf;
   }
 
+  // ---- "using an app" banner ---------------------------------------------------------------------------------
+  let banner: HTMLElement | null = null;
+  function showStatus(text: string | null) {
+    if (!text) { banner?.remove(); banner = null; maybeIdle(); return; }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.className = 'banner';
+      const dot = document.createElement('span'); dot.className = 'l-dot';
+      const t = document.createElement('span'); t.className = 'b-text';
+      banner.append(dot, t);
+      layer.append(banner);
+    }
+    banner.querySelector('.b-text')!.textContent = text;
+  }
+
   // ---- messages from the app -----------------------------------------------------------------------------------
   api.onEvent((e) => {
     switch (e.type) {
@@ -492,6 +507,7 @@
       case 'confirm': showConfirm(e.id, e.title, e.detail); break;
       case 'reminder': showReminder(e.text); break;
       case 'select': startSelect(e.image); break;
+      case 'status': showStatus(e.text); break;
       case 'voice':
         if (e.state === 'listening') void startListening(cursor);
         else if (e.state === 'transcribing') {

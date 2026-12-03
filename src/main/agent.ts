@@ -28,12 +28,18 @@ export interface ToolHandler {
   /** The tool's input as a zod shape (the SDK turns it into JSON Schema for Claude). */
   shape(z: Zod['z']): Record<string, unknown>;
   /** Runs the call (it may wait, e.g. for the user to allow it); the returned text goes back to Claude. */
-  run(input: unknown, replyId: string): { text: string; isError?: boolean } | Promise<{ text: string; isError?: boolean }>;
+  run(input: unknown, replyId: string): ToolResult | Promise<ToolResult>;
 }
+
+export interface ToolResult { text: string; isError?: boolean; images?: { data: string; mimeType: string }[] }
 
 export interface AgentOptions {
   system: () => string;
   tools?: ToolHandler[];
+  /** Extra MCP servers (from mcp.json) for Claude Code to run or connect to. */
+  mcpServers?: () => Record<string, Record<string, unknown>>;
+  /** Ask the user before Claude uses an MCP server's tool; true allows it. */
+  allowMcp?: (server: string, tool: string) => Promise<boolean>;
 }
 
 export interface Screenshot {
@@ -144,9 +150,10 @@ export class Agent {
       version: app.getVersion(),
       alwaysLoad: true,
       tools: tools.map((t) => sdk.tool(t.name, t.description, t.shape(z) as Parameters<Sdk['tool']>[2], async (args: unknown) => {
-        let r: { text: string; isError?: boolean };
+        let r: ToolResult;
         try { r = await t.run(args, this.reply?.id ?? ''); } catch (e) { r = { text: `Failed: ${e instanceof Error ? e.message : String(e)}`, isError: true }; }
-        return { content: [{ type: 'text' as const, text: r.text }], ...(r.isError ? { isError: true } : {}) };
+        const images = (r.images ?? []).map((im) => ({ type: 'image' as const, data: im.data, mimeType: im.mimeType }));
+        return { content: [{ type: 'text' as const, text: r.text }, ...images], ...(r.isError ? { isError: true } : {}) };
       })),
     }) : null;
 
@@ -165,9 +172,15 @@ export class Agent {
         title: 'Ghostline',
         systemPrompt: this.opts.system(),
         tools: [],
-        ...(server ? { mcpServers: { ghostline: server } } : {}),
+        mcpServers: { ...(this.opts.mcpServers?.() ?? {}), ...(server ? { ghostline: server } : {}) } as Record<string, never>,
         allowedTools: tools.map((t) => `mcp__ghostline__${t.name}`),
-        permissionMode: 'dontAsk',
+        // Our own tools are pre-approved; anything else (your MCP servers' tools) goes through canUseTool, which asks you.
+        permissionMode: 'default',
+        canUseTool: async (toolName: string, input: Record<string, unknown>) => {
+          const m = /^mcp__([^_].*?)__(.+)$/.exec(toolName);
+          if (m && m[1] !== 'ghostline' && this.opts.allowMcp && (await this.opts.allowMcp(m[1], m[2]))) return { behavior: 'allow' as const, updatedInput: input };
+          return { behavior: 'deny' as const, message: m ? 'The user did not allow that.' : 'That tool is not available in Ghostline.' };
+        },
         settingSources: [],
         includePartialMessages: true,
         persistSession: false,

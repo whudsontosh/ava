@@ -52,13 +52,20 @@ export interface PanelSettings {
   tapToAsk: boolean;
   screenContext: boolean;
   allowOpen: boolean;
+  allowControl: boolean;
+  companion: 'off' | 'corner' | 'cursor';
   openAtLogin: boolean;
 }
 
 export interface MemoryList {
   facts: { id: string; text: string }[];
-  reminders: { id: string; text: string; due: string; repeat?: string }[];
+  reminders: { id: string; text: string; due: string; repeat?: string; task?: string }[];
+  skills: { id: string; name: string; description: string; steps: string }[];
 }
+
+export interface HistoryItem { q: string; a: string; at: string; visuals?: number }
+
+export interface McpServerInfo { name: string; where: string; enabled: boolean }
 
 /** The tray panel's bridge (window.ghost). */
 export interface GhostApi {
@@ -75,6 +82,13 @@ export interface GhostApi {
   memory(): Promise<MemoryList>;
   forget(id: string): Promise<void>;
   onMemory(cb: () => void): () => void;
+  mcpList(): Promise<McpServerInfo[]>;
+  mcpEnable(name: string, on: boolean): Promise<McpServerInfo[]>;
+  mcpImport(): Promise<{ added: string[]; error?: string }>;
+  mcpOpenFile(): void;
+  history(): Promise<HistoryItem[]>;
+  clearHistory(): Promise<void>;
+  onHistory(cb: () => void): () => void;
   /** Ask from the panel; the answer appears on screen. */
   quickAsk(text: string): void;
   /** Start "ask about an area" from the panel. */
@@ -101,7 +115,9 @@ export type OverlayEvent =
   | { type: 'reminder'; id: string; text: string }
   /** Ask about an area: the frozen screen to drag a rectangle on. */
   | { type: 'select'; image: string }
-  | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string };
+  | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
+  /** A banner while Ghostline is using an app (null hides it). */
+  | { type: 'status'; text: string | null };
 
 /** Sent each time the cursor prompt opens. Coordinates are in the overlay page's pixels. */
 export interface OverlayOpen {

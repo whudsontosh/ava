@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Mark, OverlayEvent } from '../shared/api';
 import type { ToolHandler } from './agent';
-import { addFact, addReminder, forget } from './memory';
+import { addFact, addReminder, findSkill, forget, saveSkill } from './memory';
 import { getSettings } from './settings';
 
 type Z = typeof import('zod')['z'];
@@ -21,9 +21,25 @@ export interface ToolContext {
   /** Ask the user (a card at the cursor); resolves true for Allow. */
   confirm(title: string, detail: string): Promise<boolean>;
   lastShot(): ShotMeta | null;
+  /** Take a screenshot (of the screen with that physical rectangle, or under the cursor); it becomes the latest shot. */
+  look(near?: [number, number, number, number] | null): Promise<{ data: string; meta: ShotMeta } | null>;
+  /** Pixels of the latest screenshot → real screen pixels (for clicks). */
+  toPhysical(x: number, y: number): { x: number; y: number } | null;
+  /** Real screen pixels → overlay pixels (for rings), moving the overlay to that screen if needed. */
+  physToOverlay(r: [number, number, number, number]): { x: number; y: number; w: number; h: number } | null;
+  /** A control's screen rectangle from the last read_window. */
+  controlRect(id: number): [number, number, number, number] | null;
+  /** Wait for the user to click inside an overlay rectangle. */
+  waitForClick(r: { x: number; y: number; w: number; h: number }, timeoutMs: number): Promise<'clicked' | 'timeout' | 'stopped' | 'unsupported'>;
+  /** Esc was pressed during this answer. */
+  stopped(): boolean;
+  /** A banner on screen while Ghostline is acting (null hides it). */
+  status(text: string | null): void;
+  /** Apps the user allowed Ghostline to control in this conversation. */
+  allowedApps: Set<string>;
 }
 
-const ok = (text: string) => ({ text });
+const ok = (text: string, images?: { data: string; mimeType: string }[]) => ({ text, ...(images ? { images } : {}) });
 const err = (text: string) => ({ text, isError: true });
 
 export function makeTools(ctx: ToolContext): ToolHandler[] {
@@ -58,30 +74,85 @@ export function makeTools(ctx: ToolContext): ToolHandler[] {
       },
     },
     {
-      name: 'point_at',
-      description: 'Point at things on the user\'s screen: draws a glowing ring (and an optional short label) on the real screen over each spot. Only works when a screenshot is attached to this conversation; x, y = the centre of the thing in that screenshot\'s pixels, w, h = its size (optional). Up to 8 marks, numbered in order when label is a step ("1. Click File"). Use it when they ask where something is or how to do something on screen.',
-      shape: (z: Z) => ({ marks: z.array(z.object({ x: z.number(), y: z.number(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional() })).min(1).max(8) }),
+      name: 'schedule_task',
+      description: 'Do something for the user later or regularly: at the time, Ghostline answers `prompt` on its own and shows the answer on screen (plus a notification). E.g. "every weekday at 8:00, summarize today\'s weather in Edmonton and my reminders". text: a short title. when: local YYYY-MM-DDTHH:MM. repeat: daily | weekdays | weekly (optional). Use set_reminder instead for a plain nudge.',
+      shape: (z: Z) => ({ text: z.string(), prompt: z.string(), when: z.string(), repeat: z.enum(['daily', 'weekdays', 'weekly']).optional() }),
       run(input) {
-        const shot = ctx.lastShot();
-        if (!shot) return err('No screenshot is attached, so you can\'t see the screen. Tell the user to press Tab in the prompt (SCREEN on) or use Ctrl+Shift+A, then ask again.');
-        const raw = (input as { marks?: unknown })?.marks;
-        const list = Array.isArray(raw) ? raw.slice(0, 8) : [];
+        const i = input as { text?: unknown; prompt?: unknown; when?: unknown; repeat?: unknown };
+        if (typeof i?.prompt !== 'string' || !i.prompt.trim()) return err('A scheduled task needs a prompt.');
+        const r = addReminder(i.text, i.when, i.repeat, i.prompt);
+        if (typeof r === 'string') return err(r);
+        const at = new Date(r.due).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        return ok(`Scheduled [${r.id}] for ${at}${r.repeat ? `, repeating ${r.repeat}` : ''}.`);
+      },
+    },
+    {
+      name: 'save_skill',
+      description: 'Save how to do something as a reusable skill, when the user says "remember how to do this" or after you worked out a multi-step job that will come up again. name: 2 to 5 words (the same name replaces it). description: one line on when to use it. steps: short numbered steps that worked, with exact app, menu and button names; no passwords or personal details.',
+      shape: (z: Z) => ({ name: z.string(), description: z.string(), steps: z.string() }),
+      run(input) {
+        const i = input as { name?: unknown; description?: unknown; steps?: unknown };
+        const k = saveSkill(i?.name, i?.description, i?.steps);
+        return typeof k === 'string' ? err(k) : ok(`Saved skill [${k.id}] "${k.name}".`);
+      },
+    },
+    {
+      name: 'use_skill',
+      description: 'Read the steps of a saved skill (listed in your instructions) before doing that job.',
+      shape: (z: Z) => ({ name: z.string() }),
+      run(input) {
+        const k = findSkill((input as { name?: unknown })?.name);
+        return k ? ok(`${k.name}: ${k.description}\n${k.steps}`) : err('No skill by that name.');
+      },
+    },
+    {
+      name: 'point_at',
+      description: `Point at things on the user's real screen: a glowing ring (and an optional short label) over each spot. Each mark is either {id} (a control from read_window) or {x, y, w?, h?} (pixels of the latest screenshot: one attached to their question, or from look). Up to 8 marks; number step labels ("1. Click File").
+wait_for_click: true makes it a walkthrough step: only the first mark is shown, you wait until the user clicks it, then you get a fresh screenshot to point at the next step (or finish). Use this to teach someone how to do something one step at a time, instead of doing it for them.`,
+      shape: (z: Z) => ({
+        marks: z.array(z.object({ id: z.number().optional(), x: z.number().optional(), y: z.number().optional(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional() })).min(1).max(8),
+        wait_for_click: z.boolean().optional(),
+      }),
+      async run(input) {
+        const i = input as { marks?: unknown; wait_for_click?: unknown };
+        const wait = i?.wait_for_click === true;
+        const list = (Array.isArray(i?.marks) ? i.marks : []).slice(0, wait ? 1 : 8);
         const marks: Mark[] = [];
+        const problems: string[] = [];
         for (const m of list) {
           const o = m as Record<string, unknown>;
+          const label = typeof o.label === 'string' ? o.label.replace(/\s+/g, ' ').trim().slice(0, 60) : undefined;
+          if (typeof o.id === 'number') {
+            const r = ctx.controlRect(o.id);
+            const local = r ? ctx.physToOverlay(r) : null;
+            if (!local) { problems.push(`control ${o.id} isn't known or isn't on screen (read the window again)`); continue; }
+            marks.push({ x: local.x + local.w / 2, y: local.y + local.h / 2, w: Math.max(18, local.w), h: Math.max(18, local.h), label });
+            continue;
+          }
+          const shot = ctx.lastShot();
+          if (!shot) { problems.push('no screenshot to take x, y from (attach one with Tab, use look, or use control ids)'); continue; }
           const x = Number(o.x), y = Number(o.y);
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          if (!Number.isFinite(x) || !Number.isFinite(y)) { problems.push('a mark needs an id or numeric x and y'); continue; }
           const sx = shot.rect.w / shot.imgW, sy = shot.rect.h / shot.imgH;
-          const w = Math.max(18, Math.min(600, (Number(o.w) || 36) * sx)), h = Math.max(18, Math.min(600, (Number(o.h) || 36) * sy));
           marks.push({
             x: shot.rect.x + Math.max(0, Math.min(shot.imgW, x)) * sx,
             y: shot.rect.y + Math.max(0, Math.min(shot.imgH, y)) * sy,
-            w, h, label: typeof o.label === 'string' ? o.label.replace(/\s+/g, ' ').trim().slice(0, 60) : undefined,
+            w: Math.max(18, Math.min(600, (Number(o.w) || 36) * sx)), h: Math.max(18, Math.min(600, (Number(o.h) || 36) * sy)),
+            label,
           });
         }
-        if (!marks.length) return err('No valid marks (each needs numeric x and y).');
+        if (!marks.length) return err(`Nothing to point at: ${problems.join('; ')}.`);
         ctx.event({ type: 'marks', marks });
-        return ok(`Pointed at ${marks.length} spot(s) on screen. Don't describe where they are again; just say what to do.`);
+        if (!wait) return ok(`Pointed at ${marks.length} spot(s).${problems.length ? ` Skipped: ${problems.join('; ')}.` : ''} Don't describe where they are again; just say what to do.`);
+        const m = marks[0];
+        const r = await ctx.waitForClick({ x: m.x - m.w / 2, y: m.y - m.h / 2, w: m.w, h: m.h }, 180_000);
+        ctx.event({ type: 'marks', marks: [] });
+        if (r === 'stopped') return ok('The user stopped the walkthrough (Esc). Stop here.');
+        if (r === 'timeout') return ok('The user didn\'t click it within 3 minutes. Stop the walkthrough and tell them they can ask again.');
+        if (r === 'unsupported') return ok('Can\'t watch for clicks here; the ring was shown. Give the remaining steps in words.');
+        await new Promise((res) => setTimeout(res, 700));
+        const shot = await ctx.look(null);
+        return ok('The user clicked it. Here is the screen now: point at the next step with wait_for_click, or finish with a short line if they\'re done.', shot ? [{ data: shot.data, mimeType: 'image/jpeg' }] : undefined);
       },
     },
     {
