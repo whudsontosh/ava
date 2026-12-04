@@ -72,10 +72,75 @@ public static class GLNative {
 
   public static IntPtr TopWindowAt(int x, int y) { var p = new POINT(); p.X = x; p.Y = y; return GetAncestor(WindowFromPoint(p), 2); }
 
-  public static void Click(int x, int y, string button, int count) {
-    SetCursorPos(x, y); Thread.Sleep(30);
-    uint down = button == "right" ? RDOWN : LDOWN, up = button == "right" ? RUP : LUP;
-    for (int i = 0; i < count; i++) { Send(new INPUT[] { M(down, 0), M(up, 0) }); Thread.Sleep(60); }
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  const uint MDOWN = 0x20, MUP = 0x40, MOVE = 0x1, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
+  static uint Down(string b) { return b == "right" ? RDOWN : b == "middle" ? MDOWN : LDOWN; }
+  static uint Up(string b) { return b == "right" ? RUP : b == "middle" ? MUP : LUP; }
+
+  // Move the pointer with a real input event (some apps ignore SetCursorPos-only moves while dragging).
+  public static void MoveTo(int x, int y) {
+    int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = Math.Max(2, GetSystemMetrics(78)), vh = Math.Max(2, GetSystemMetrics(79));
+    var i = M(MOVE | ABSOLUTE | VIRTUALDESK, 0);
+    i.u.mi.dx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
+    i.u.mi.dy = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
+    Send(new INPUT[] { i });
+    SetCursorPos(x, y);
+  }
+
+  // Ease the pointer from where it is to (x, y) over ms milliseconds, like a hand would.
+  public static void Glide(int x, int y, int ms) {
+    int[] c = Cursor();
+    int steps = Math.Max(6, Math.Min(90, ms / 12));
+    for (int k = 1; k <= steps; k++) {
+      double t = (double)k / steps, e = t < 0.5 ? 2 * t * t : 1 - Math.Pow(-2 * t + 2, 2) / 2;
+      MoveTo((int)Math.Round(c[0] + (x - c[0]) * e), (int)Math.Round(c[1] + (y - c[1]) * e));
+      Thread.Sleep(Math.Max(1, ms / steps));
+    }
+  }
+
+  static void Mods(ushort[] mods, bool down) {
+    if (mods == null) return;
+    if (down) { foreach (var m in mods) Send(new INPUT[] { K(m, 0, IsExtended(m) ? EXTENDED : 0) }); }
+    else { for (int i = mods.Length - 1; i >= 0; i--) Send(new INPUT[] { K(mods[i], 0, (IsExtended(mods[i]) ? EXTENDED : 0) | KEYUP) }); }
+  }
+
+  public static void Click(int x, int y, string button, int count) { ClickEx(x, y, button, count, null, 0); }
+
+  // Click with any button, 1 to 3 times, optionally holding modifier keys or holding the button down (long press).
+  public static void ClickEx(int x, int y, string button, int count, ushort[] mods, int holdMs) {
+    MoveTo(x, y); Thread.Sleep(30);
+    Mods(mods, true);
+    try {
+      for (int i = 0; i < count; i++) {
+        Send(new INPUT[] { M(Down(button), 0) });
+        if (holdMs > 0) Thread.Sleep(holdMs);
+        Send(new INPUT[] { M(Up(button), 0) });
+        Thread.Sleep(count > 1 ? 45 : 60);
+      }
+    } finally { Mods(mods, false); }
+  }
+
+  // Press at the first point, move through the rest, let go at the last: drag and drop, sliders, selecting, drawing.
+  public static void Drag(int[] xs, int[] ys, string button, ushort[] mods, int ms) {
+    MoveTo(xs[0], ys[0]); Thread.Sleep(40);
+    Mods(mods, true);
+    Send(new INPUT[] { M(Down(button), 0) });
+    try {
+      Thread.Sleep(90);
+      MoveTo(xs[0] + 3, ys[0] + 3); Thread.Sleep(30); // past the drag threshold
+      int per = Math.Max(40, ms / Math.Max(1, xs.Length - 1));
+      for (int k = 1; k < xs.Length; k++) Glide(xs[k], ys[k], per);
+      Thread.Sleep(90);
+    } finally {
+      Send(new INPUT[] { M(Up(button), 0) });
+      Mods(mods, false);
+    }
+  }
+
+  // If anything went wrong mid-gesture, make sure no button or modifier is left held down.
+  public static void ReleaseAll() {
+    Send(new INPUT[] { M(LUP, 0), M(RUP, 0), M(MUP, 0) });
+    Mods(new ushort[] { 0x11, 0x10, 0x12 }, false);
   }
 
   public static void Scroll(int x, int y, int amount, bool horizontal) {
@@ -283,17 +348,71 @@ function CheckPoint([int]$x, [int]$y) {
   if ($off) { throw "That spot is in $off, which Ghostline doesn't control." }
 }
 
+$MOUSE_STEPS = @('click', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'wait')
+
+function ModKeys($list) {
+  $out = @()
+  foreach ($m in @($list)) {
+    $k = "$m".ToLower().Trim()
+    if ($k -eq '') { continue }
+    if ($k -notin 'ctrl', 'control', 'shift', 'alt') { throw "Only ctrl, shift and alt can be held while using the mouse (not `"$k`")." }
+    $out += [uint16]$VK[$k]
+  }
+  return [uint16[]]$out
+}
+function Button($s) {
+  $b = "$($s.button)".ToLower()
+  if ($b -eq '') { return 'left' }
+  if ($b -notin 'left', 'right', 'middle') { throw "Unknown mouse button `"$b`"." }
+  return $b
+}
+function PointOf($s, [string]$prefix) {
+  $idv = $s."${prefix}id"; $xv = $s."${prefix}x"; $yv = $s."${prefix}y"
+  if ($idv) { return (Center (Element $idv)) }
+  if ($null -ne $xv -and $null -ne $yv) { return @([int]$xv, [int]$yv) }
+  return $null
+}
+
 function Step($target, $s) {
-  $w = FindWindow $target
-  $info = WinInfo $w
-  if ($info.offLimits) { throw "Ghostline doesn't control $($info.offLimits)." }
   $what = "$($s.do)"
-  if ($what -ne 'wait') { [void][GLNative]::Focus([IntPtr]$info.hwnd) }
-  $front = OffLimits (FrontApp)
-  if ($front -and $what -ne 'wait') { throw "$front is in front, and Ghostline doesn't control it." }
+  $screen = ("$target" -eq '@screen')
+  if ($screen) {
+    # Screen-wide mouse: no window is brought forward; every point is checked instead.
+    if ($what -notin $MOUSE_STEPS) { throw "On the whole screen only mouse steps work (click, move, drag, scroll, wait), not $what." }
+    $info = $null
+  } else {
+    $w = FindWindow $target
+    $info = WinInfo $w
+    if ($info.offLimits) { throw "Ghostline doesn't control $($info.offLimits)." }
+    if ($what -ne 'wait' -and $what -ne 'move') { [void][GLNative]::Focus([IntPtr]$info.hwnd) }
+    $front = OffLimits (FrontApp)
+    if ($front -and $what -notin 'wait', 'move') { throw "$front is in front, and Ghostline doesn't control it." }
+  }
   $restore = [GLNative]::Cursor()
   try {
     switch ($what) {
+      'move' {
+        $p = PointOf $s ''
+        if (-not $p) { throw 'move needs an id or x, y.' }
+        CheckPoint $p[0] $p[1]
+        [GLNative]::Glide($p[0], $p[1], 220)
+        return "pointer at ($($p[0]), $($p[1])), left there (hovering)"
+      }
+      'drag' {
+        $pts = @()
+        $a = PointOf $s ''
+        if ($a) { $pts += , $a }
+        foreach ($q in @($s.path)) { if ($null -ne $q -and $null -ne $q.x) { $pts += , @([int]$q.x, [int]$q.y) } }
+        $b = PointOf $s 'to_'
+        if ($b) { $pts += , $b }
+        if ($pts.Count -lt 2) { throw 'drag needs a start (id or x, y) and an end (to_id or to_x, to_y), or a path of points.' }
+        if ($pts.Count -gt 60) { $pts = $pts[0..59] }
+        foreach ($q in $pts) { CheckPoint $q[0] $q[1] }
+        $ms = 500; if ($s.ms) { $ms = [math]::Max(150, [math]::Min(4000, [int]$s.ms)) }
+        $xs = [int[]]@($pts | ForEach-Object { $_[0] }); $ys = [int[]]@($pts | ForEach-Object { $_[1] })
+        [GLNative]::Drag($xs, $ys, (Button $s), (ModKeys $s.mods), $ms)
+        return "dragged from ($($xs[0]), $($ys[0])) to ($($xs[-1]), $($ys[-1]))"
+      }
       'focus' { if ($s.id) { (Element $s.id).SetFocus() } ; return 'focused' }
       'wait' { Start-Sleep -Milliseconds ([math]::Min([int]$s.ms, 5000)); return 'waited' }
       'invoke' {
@@ -309,13 +428,18 @@ function Step($target, $s) {
         $p = Center $e; CheckPoint $p[0] $p[1]; [GLNative]::Click($p[0], $p[1], 'left', 1); return "clicked [$($s.id)]"
       }
       { $_ -in 'click', 'double_click', 'right_click' } {
-        $button = 'left'; $count = 1
+        $button = Button $s; $count = 1
         if ($what -eq 'right_click') { $button = 'right' }
         if ($what -eq 'double_click') { $count = 2 }
-        if ($s.id) { $p = Center (Element $s.id) } else { $p = @([int]$s.x, [int]$s.y) }
+        if ($s.clicks) { $count = [math]::Max(1, [math]::Min(3, [int]$s.clicks)) }
+        $hold = 0; if ($s.hold_ms) { $hold = [math]::Max(0, [math]::Min(3000, [int]$s.hold_ms)) }
+        $p = PointOf $s ''
+        if (-not $p) { throw "$what needs an id or x, y." }
         CheckPoint $p[0] $p[1]
-        [GLNative]::Click($p[0], $p[1], $button, $count)
-        if ($s.id) { return "$what [$($s.id)]" } else { return "$what at ($($p[0]), $($p[1]))" }
+        $mods = ModKeys $s.mods
+        [GLNative]::ClickEx($p[0], $p[1], $button, $count, $mods, $hold)
+        $how = "$button x$count"; if ($mods.Count) { $how += " with $((@($s.mods)) -join '+')" }; if ($hold) { $how += " held $hold ms" }
+        if ($s.id) { return "clicked [$($s.id)] ($how)" } else { return "clicked at ($($p[0]), $($p[1])) ($how)" }
       }
       'set_value' {
         $e = Element $s.id
@@ -345,7 +469,11 @@ function Step($target, $s) {
         return "pressed $combo"
       }
       'scroll' {
-        if ($s.id) { $p = Center (Element $s.id) } elseif ($s.x) { $p = @([int]$s.x, [int]$s.y) } else { $r = $info.rect; $p = @([int]($r[0] + $r[2] / 2), [int]($r[1] + $r[3] / 2)) }
+        $p = PointOf $s ''
+        if (-not $p) {
+          if (-not $info) { throw 'scroll on the screen needs x, y.' }
+          $r = $info.rect; $p = @([int]($r[0] + $r[2] / 2), [int]($r[1] + $r[3] / 2))
+        }
         CheckPoint $p[0] $p[1]
         $n = [math]::Max(1, [math]::Min(20, [int]$s.amount)); if (-not $s.amount) { $n = 5 }
         $dir = "$($s.dir)"
@@ -355,9 +483,12 @@ function Step($target, $s) {
       }
       default { throw "Unknown step `"$what`"." }
     }
+  } catch {
+    if ($what -in 'click', 'double_click', 'right_click', 'drag') { [GLNative]::ReleaseAll() }
+    throw
   } finally {
-    # Give the cursor back where the user left it.
-    if ($what -in 'click', 'double_click', 'right_click', 'scroll', 'invoke') { [void][GLNative]::SetCursorPos($restore[0], $restore[1]) }
+    # Give the cursor back where the user left it (unless the step was to hover, or keep_cursor was asked for).
+    if (($what -in 'click', 'double_click', 'right_click', 'scroll', 'invoke', 'drag') -and -not $s.keep_cursor) { [void][GLNative]::SetCursorPos($restore[0], $restore[1]) }
   }
 }
 
@@ -379,6 +510,11 @@ while ($true) {
       'windows' { Reply $req.id $true (TopWindows) }
       'read' { $m = 250; if ($req.max) { $m = [int]$req.max }; Reply $req.id $true (ReadWindow $req.window $m) }
       'whois' { Reply $req.id $true (WinInfo (FindWindow $req.window)) }
+      'at' {
+        $h = [GLNative]::TopWindowAt([int]$req.x, [int]$req.y)
+        if ($h -eq [IntPtr]::Zero) { throw 'Nothing is at that spot.' }
+        Reply $req.id $true (WinInfo ($AE::FromHandle($h)))
+      }
       'step' { Reply $req.id $true (Step $req.window $req.step) }
       'ping' { Reply $req.id $true 'pong' }
       default { Reply $req.id $false "Unknown command $($req.cmd)" }

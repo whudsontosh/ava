@@ -8,14 +8,21 @@ import path from 'node:path';
 export interface WinInfo { hwnd: number; title: string; app: string; rect: [number, number, number, number] | null; front?: boolean; offLimits?: string | null }
 export interface Control { id: number; role: string; name: string; rect: [number, number, number, number]; value?: string; disabled?: boolean; focused?: boolean; password?: boolean; checked?: boolean }
 export interface ReadResult { window: WinInfo; elements: Control[]; truncated: boolean; scanned: number }
+type Button = 'left' | 'right' | 'middle';
+type Mods = ('ctrl' | 'shift' | 'alt')[];
 export type Step =
-  | { do: 'click' | 'double_click' | 'right_click'; id?: number; x?: number; y?: number }
+  | { do: 'click' | 'double_click' | 'right_click'; id?: number; x?: number; y?: number; button?: Button; clicks?: number; mods?: Mods; hold_ms?: number; keep_cursor?: boolean }
+  | { do: 'move'; id?: number; x?: number; y?: number }
+  | { do: 'drag'; id?: number; x?: number; y?: number; to_id?: number; to_x?: number; to_y?: number; path?: { x: number; y: number }[]; button?: Button; mods?: Mods; ms?: number; keep_cursor?: boolean }
   | { do: 'invoke' | 'focus'; id?: number }
   | { do: 'set_value'; id: number; text: string }
   | { do: 'type'; text: string; id?: number }
   | { do: 'key'; keys: string }
   | { do: 'scroll'; dir: 'up' | 'down' | 'left' | 'right'; amount?: number; id?: number; x?: number; y?: number }
   | { do: 'wait'; ms: number };
+
+/** The window at a screen point (physical pixels), for screen-wide mouse steps. */
+export const windowAt = (x: number, y: number) => call<WinInfo>('at', { x: Math.round(x), y: Math.round(y) });
 
 const ROOT = path.join(__dirname, '..', '..');
 const script = () => path.join(ROOT, 'assets', 'hands.ps1').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);

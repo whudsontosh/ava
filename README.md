@@ -19,7 +19,10 @@ Answers appear right at the cursor with visuals Claude picks for the question: m
 timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
 
 - **Use your apps** (Settings → *Control apps*): see what's open, read a window's buttons and fields, then click,
-  type, press keys and scroll for you, checking a screenshot after each batch. It asks before it uses each app,
+  type, press keys and scroll for you, checking a screenshot after each batch. Full mouse control: left, right and
+  middle clicks, double and triple clicks, Ctrl/Shift/Alt+click, long press, hovering, and dragging (drag and drop,
+  sliders, selecting text or cells, moving and resizing windows, drawing along a path), inside an app or anywhere
+  on screen (taskbar, desktop). It puts your pointer back where it was after each click or drag. It asks before it uses each app,
   Esc stops it, and it never touches terminals, system tools, credential prompts, password managers or password fields.
 - **Walk you through things**: it rings the button to click, waits for you to click it, then points at the next step.
 - **Point at things** on your screen when you let it see it (Tab in the prompt, or Ctrl+Shift+A for an area).

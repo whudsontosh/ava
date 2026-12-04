@@ -6,7 +6,7 @@
 // never types into password fields, and Esc stops it between steps. Claude is told to ask you in its answer before
 // anything that sends, buys, posts or deletes.
 import type { ToolHandler } from './agent';
-import { handsAvailable, listWindows, readWindow, runStep, whois, type Control, type Step, type WinInfo } from './hands';
+import { handsAvailable, listWindows, readWindow, runStep, whois, windowAt, type Control, type Step, type WinInfo } from './hands';
 import { getSettings } from './settings';
 import type { ToolContext } from './tools';
 
@@ -38,6 +38,41 @@ const describe = (c: Control) => {
 };
 
 const windowLine = (w: WinInfo) => `- ${w.front ? '(front) ' : ''}${w.app} — "${w.title}"${w.offLimits ? ` [off limits: ${w.offLimits}]` : ''}`;
+
+/** Steps' x/y (and to_x/to_y, path) come from the latest look screenshot; the helper wants real screen pixels. */
+function convertStep(raw: Record<string, unknown>, toPhysical: (x: number, y: number) => { x: number; y: number } | null): Record<string, unknown> | string {
+  const step = { ...raw };
+  const need = 'Use x, y only after a look screenshot (or use control ids from read_window).';
+  for (const [kx, ky] of [['x', 'y'], ['to_x', 'to_y']] as const) {
+    if (typeof step[kx] === 'number' && typeof step[ky] === 'number') {
+      const p = toPhysical(step[kx] as number, step[ky] as number);
+      if (!p) return need;
+      step[kx] = p.x; step[ky] = p.y;
+    }
+  }
+  if (Array.isArray(step.path)) {
+    const out: { x: number; y: number }[] = [];
+    for (const q of step.path.slice(0, 60) as { x?: unknown; y?: unknown }[]) {
+      if (typeof q?.x !== 'number' || typeof q?.y !== 'number') continue;
+      const p = toPhysical(q.x, q.y);
+      if (!p) return need;
+      out.push(p);
+    }
+    step.path = out;
+  }
+  return step;
+}
+
+/** Every screen point a (converted) step touches. */
+function pointsOf(step: Record<string, unknown>): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  if (typeof step.x === 'number' && typeof step.y === 'number') pts.push({ x: step.x, y: step.y });
+  if (Array.isArray(step.path)) pts.push(...(step.path as { x: number; y: number }[]));
+  if (typeof step.to_x === 'number' && typeof step.to_y === 'number') pts.push({ x: step.to_x, y: step.to_y });
+  return pts;
+}
+
+export const _test = { convertStep, pointsOf };
 
 export function makeControlTools(ctx: ToolContext): ToolHandler[] {
   /** Ask once per app per conversation. */
@@ -98,47 +133,70 @@ export function makeControlTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'act',
-      description: `Use an app for the user: run steps in a window, then get a screenshot of the result. window: as in read_window (default "front"). Steps (up to 8), each with do:
-- invoke {id}: press a button, toggle a checkbox, select an item, open a menu (by control id, without moving the mouse). Prefer this.
+      description: `Use an app for the user with the keyboard and mouse: run steps, then get a screenshot of the result. window: as in read_window (default "front"), or "screen" to use the mouse anywhere on screen (taskbar, desktop, between windows; mouse steps only, x/y only). Steps (up to 10), each with do:
+- invoke {id}: press a button, toggle a checkbox, select an item, open a menu (by control id, without moving the mouse). Prefer this when it works.
 - set_value {id, text}: fill a field (never passwords).
-- click / double_click / right_click {id} or {x, y} (pixels of your latest look screenshot).
+- click {id or x,y, button?: left|right|middle, clicks?: 1-3 (3 = select a line/paragraph), mods?: [ctrl|shift|alt] (e.g. ctrl+click to multi-select, shift+click to select a range), hold_ms?: long press}. double_click and right_click are shorthands.
+- move {id or x,y}: move the pointer there and leave it (hover: tooltips, hover menus, revealing hidden buttons).
+- drag {id or x,y → to_id or to_x,to_y, path?: [{x,y}...] points in between (up to 60, for drawing or curves), button?, mods?, ms?: 150-4000}: drag and drop, move/resize windows by their title bar or edges, sliders, select text or a range of cells, draw.
 - type {text, id?}: type into the focused field (or that control). Newlines press Enter.
 - key {keys}: a key or shortcut like "enter", "ctrl+s", "alt+f4", "ctrl+shift+t".
 - scroll {dir: up|down|left|right, amount?, id? or x,y}.
 - focus {id?}: bring the window (or a control) into focus.
 - wait {ms}: up to 5000.
-Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
-      shape: (z: Z) => ({
-        window: z.string().optional(),
-        steps: z.array(z.object({
-          do: z.enum(['invoke', 'set_value', 'click', 'double_click', 'right_click', 'type', 'key', 'scroll', 'focus', 'wait']),
-          id: z.number().optional(), x: z.number().optional(), y: z.number().optional(),
-          text: z.string().optional(), keys: z.string().optional(),
-          dir: z.enum(['up', 'down', 'left', 'right']).optional(), amount: z.number().optional(), ms: z.number().optional(),
-        })).min(1).max(8),
-      }),
+x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After clicks and drags the pointer goes back where the user had it (keep_cursor: true to leave it). Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
+      shape: (z: Z) => {
+        const pt = z.object({ x: z.number(), y: z.number() });
+        return {
+          window: z.string().optional(),
+          steps: z.array(z.object({
+            do: z.enum(['invoke', 'set_value', 'click', 'double_click', 'right_click', 'move', 'drag', 'type', 'key', 'scroll', 'focus', 'wait']),
+            id: z.number().optional(), x: z.number().optional(), y: z.number().optional(),
+            to_id: z.number().optional(), to_x: z.number().optional(), to_y: z.number().optional(), path: z.array(pt).max(60).optional(),
+            button: z.enum(['left', 'right', 'middle']).optional(), clicks: z.number().optional(),
+            mods: z.array(z.enum(['ctrl', 'shift', 'alt'])).optional(), hold_ms: z.number().optional(), keep_cursor: z.boolean().optional(),
+            text: z.string().optional(), keys: z.string().optional(),
+            dir: z.enum(['up', 'down', 'left', 'right']).optional(), amount: z.number().optional(), ms: z.number().optional(),
+          })).min(1).max(10),
+        };
+      },
       async run(input) {
         const g = gate(); if (g) return err(g);
         const i = input as { window?: string; steps?: Record<string, unknown>[] };
         const target = i?.window || 'front';
-        const steps = Array.isArray(i?.steps) ? i.steps.slice(0, 8) : [];
+        const screenWide = /^(screen|desktop|@screen)$/i.test(target.trim());
+        const steps = Array.isArray(i?.steps) ? i.steps.slice(0, 10) : [];
         if (!steps.length) return err('No steps.');
-        const w = await permit(target);
-        if (typeof w === 'string') return err(w);
-        ctx.status(`USING ${w.app.toUpperCase()} · ESC TO STOP`);
+        let w: WinInfo | null = null;
+        if (!screenWide) {
+          const got = await permit(target);
+          if (typeof got === 'string') return err(got);
+          w = got;
+        }
+        ctx.status(`${w ? `USING ${w.app.toUpperCase()}` : 'USING THE MOUSE'} · ESC TO STOP`);
         const done: string[] = [];
+        const apps = new Set<string>();
         try {
           for (const [n, raw] of steps.entries()) {
             if (ctx.stopped()) { done.push('Stopped by the user (Esc).'); break; }
-            const step = { ...raw } as Record<string, unknown>;
-            // x, y come from the latest look screenshot; the helper wants real screen pixels.
-            if (typeof step.x === 'number' && typeof step.y === 'number') {
-              const p = ctx.toPhysical(step.x, step.y);
-              if (!p) return err('Use x, y only after a look screenshot (or use control ids from read_window).');
-              step.x = p.x; step.y = p.y;
+            const conv = convertStep(raw, ctx.toPhysical);
+            if (typeof conv === 'string') return err(conv);
+            const step = conv;
+            if (screenWide) {
+              // Ask for each app the mouse would touch (the app under each point), like for a window.
+              if (typeof step.id === 'number' || typeof step.to_id === 'number') return err('On the whole screen use x, y from a look screenshot, not control ids.');
+              for (const p of pointsOf(step)) {
+                let at: WinInfo;
+                try { at = await windowAt(p.x, p.y); } catch (e) { return err(e instanceof Error ? e.message : String(e)); }
+                if (!apps.has(at.app.toLowerCase())) {
+                  const got = await permit(at.hwnd);
+                  if (typeof got === 'string') return err(got);
+                  apps.add(at.app.toLowerCase());
+                }
+              }
             }
             try {
-              done.push(`${n + 1}. ${await runStep(w.hwnd, step as unknown as Step)}`);
+              done.push(`${n + 1}. ${await runStep(screenWide ? '@screen' : w!.hwnd, step as unknown as Step)}`);
             } catch (e) {
               done.push(`${n + 1}. failed: ${e instanceof Error ? e.message : String(e)}`);
               break;
@@ -149,7 +207,7 @@ Read the window first to get ids. Before anything that sends, posts, buys, pays 
         }
         forgetControls(); // ids may have changed
         await new Promise((r) => setTimeout(r, 450));
-        const shot = await ctx.look(w.rect);
+        const shot = await ctx.look(w ? w.rect : null);
         return ok(`${done.join('\n')}\nHere's the screen now. Read the window again before using control ids.`, shot ? [{ data: shot.data, mimeType: 'image/jpeg' }] : undefined);
       },
     },

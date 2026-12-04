@@ -48,3 +48,21 @@ assert.equal(entries.length, 2);
 assert.equal(tray.matches(entries[0].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ghostline\\Ghostline.exe'), true, 'known-folder form matches');
 assert.equal(tray.matches(entries[1].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ghostline\\Ghostline.exe'), false);
 console.log('tools tests passed');
+
+// Mouse steps: screenshot coordinates → screen pixels for x/y, to_x/to_y and path; every touched point listed.
+{
+  const Module2 = require('node:module');
+  const load2 = Module2._load;
+  Module2._load = function (req, ...rest) { return req === 'electron' ? { app: { on() {}, getPath: () => require('node:os').tmpdir() } } : load2.call(this, req, ...rest); };
+  const { _test } = require('../dist/main/control.js');
+  Module2._load = load2;
+  const assert2 = require('node:assert');
+  const dbl = (x, y) => ({ x: x * 2, y: y * 2 });
+  const s = _test.convertStep({ do: 'drag', x: 10, y: 20, to_x: 30, to_y: 40, path: [{ x: 1, y: 2 }, { x: 'bad' }], mods: ['shift'] }, dbl);
+  assert2.deepEqual([s.x, s.y, s.to_x, s.to_y], [20, 40, 60, 80]);
+  assert2.deepEqual(s.path, [{ x: 2, y: 4 }]);
+  assert2.deepEqual(_test.pointsOf(s), [{ x: 20, y: 40 }, { x: 2, y: 4 }, { x: 60, y: 80 }]);
+  assert2.equal(typeof _test.convertStep({ do: 'move', x: 1, y: 1 }, () => null), 'string', 'no screenshot yet → explains');
+  assert2.deepEqual(_test.convertStep({ do: 'click', id: 3 }, () => null), { do: 'click', id: 3 }, 'ids need no screenshot');
+  console.log('mouse step tests passed');
+}
