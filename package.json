@@ -1,7 +1,7 @@
 {
   "name": "ghostline",
   "productName": "Ghostline",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",

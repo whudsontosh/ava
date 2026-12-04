@@ -52,7 +52,14 @@ function start(): Promise<void> {
         if (!line) continue;
         let msg: { id: number; ok: boolean; result?: unknown; error?: string };
         try { msg = JSON.parse(line); } catch { continue; }
-        if (msg.id === 0 && !started) { started = true; clearTimeout(boot); resolve(); continue; }
+        if (msg.id === 0 && !started) {
+          started = true; clearTimeout(boot); resolve();
+          // Clicks only land right if the helper sees real screen pixels (per-monitor DPI awareness).
+          call<{ awareness: number; virtual: number[] }>('screen').then((r) => {
+            if (r.awareness !== 2) console.warn(`[ghostline] hands: DPI awareness is ${r.awareness}, not per-monitor; clicks may be off on scaled screens`);
+          }).catch(() => {});
+          continue;
+        }
         const w = waiting.get(msg.id);
         if (!w) continue;
         waiting.delete(msg.id);

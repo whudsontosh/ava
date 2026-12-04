@@ -26,7 +26,7 @@ import { forceFront, leftButtonDown, available as win32Available } from './win32
 
 const ROOT = path.join(__dirname, '..', '..');
 /** Long edge of screenshots sent to Claude (larger images are scaled down server-side anyway). */
-const SHOT_EDGE = 1568;
+import { fitScale, SHOT_EDGE } from './shots';
 
 let win: BrowserWindow | null = null;
 let displayId: number | null = null;
@@ -216,7 +216,12 @@ function toolContext(): ToolContext {
     confirm: askUser,
     lastShot: () => lastSent,
     look: lookNow,
-    toPhysical: (x, y) => (lastPhys ? { x: Math.round(lastPhys.x + (x / lastPhys.imgW) * lastPhys.w), y: Math.round(lastPhys.y + (y / lastPhys.imgH) * lastPhys.h) } : null),
+    toPhysical: (x, y) => {
+      if (!lastPhys) return null;
+      // Pixel centres, kept inside the picture (a point just off the edge would land on another screen).
+      const cx = Math.min(Math.max(x, 0), lastPhys.imgW - 1) + 0.5, cy = Math.min(Math.max(y, 0), lastPhys.imgH - 1) + 0.5;
+      return { x: Math.floor(lastPhys.x + (cx / lastPhys.imgW) * lastPhys.w), y: Math.floor(lastPhys.y + (cy / lastPhys.imgH) * lastPhys.h) };
+    },
     physToOverlay,
     controlRect,
     waitForClick,
@@ -381,7 +386,7 @@ function onDisplay(display: Display): boolean {
 async function grab(display: Display, edge: number): Promise<NativeImage | null> {
   try {
     const pw = display.size.width * display.scaleFactor, ph = display.size.height * display.scaleFactor;
-    const k = edge ? Math.min(1, edge / Math.max(pw, ph)) : 1;
+    const k = edge ? fitScale(pw, ph, edge) : 1;
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(pw * k), height: Math.round(ph * k) } });
     const src = sources.find((s) => s.display_id === String(display.id)) ?? (sources.length === 1 ? sources[0] : undefined);
     return src && !src.thumbnail.isEmpty() ? src.thumbnail : null;
@@ -474,7 +479,8 @@ async function areaChosen(rect: { x: number; y: number; w: number; h: number } |
   const k = full.width / a.display.bounds.width;
   let crop = a.image.crop({ x: Math.round(rect.x * k), y: Math.round(rect.y * k), width: Math.round(rect.w * k), height: Math.round(rect.h * k) });
   const cs = crop.getSize();
-  if (Math.max(cs.width, cs.height) > SHOT_EDGE) crop = crop.resize(cs.width >= cs.height ? { width: SHOT_EDGE } : { height: SHOT_EDGE });
+  const ck = fitScale(cs.width, cs.height);
+  if (ck < 1) crop = crop.resize({ width: Math.max(1, Math.round(cs.width * ck)), height: Math.max(1, Math.round(cs.height * ck)), quality: 'best' });
   pending = Promise.resolve(toShot(crop, rect, null, 'The area of their screen the user selected to ask about'));
   // The prompt opens beside the selected area, with SCREEN on so the picture goes with the question.
   const msg = openMessage(a.display, false, await hasAccount(), { x: rect.x + rect.w, y: rect.y, region: rect, screen: true });

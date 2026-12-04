@@ -66,3 +66,16 @@ console.log('tools tests passed');
   assert2.deepEqual(_test.convertStep({ do: 'click', id: 3 }, () => null), { do: 'click', id: 3 }, 'ids need no screenshot');
   console.log('mouse step tests passed');
 }
+
+// Screenshots sent to Claude must fit the API's limits exactly, or its coordinates come back scaled.
+{
+  const { fitScale } = require('../dist/main/shots.js');
+  const assert3 = require('node:assert');
+  for (const [w, h] of [[2560, 1600], [1920, 1080], [3840, 2160], [2560, 1440], [1366, 768], [5120, 1440], [1080, 1920]]) {
+    const k = fitScale(w, h);
+    const W = Math.round(w * k), H = Math.round(h * k);
+    assert3.ok(W * H <= 1_150_000 && Math.max(W, H) <= 1568, `${w}x${h} → ${W}x${H}`);
+  }
+  assert3.equal(fitScale(800, 600), 1, 'small pictures stay as they are');
+  console.log('screenshot size tests passed');
+}

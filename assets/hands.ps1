@@ -51,7 +51,19 @@ public static class GLNative {
   static INPUT M(uint flags, uint data) { var i = new INPUT(); i.type = MOUSE; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
   static INPUT K(ushort vk, ushort scan, uint flags) { var i = new INPUT(); i.type = KEY; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; return i; }
 
-  public static void DpiAware() { try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } }
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr value);
+  // Real screen pixels everywhere (positions, UI Automation rectangles, SetCursorPos). The process-wide call fails
+  // silently when PowerShell already has a DPI setting, and then Windows rescales every coordinate on screens with
+  // display scaling (125 %, 150 %...); the per-thread call always works, so both are used.
+  public static void DpiAware() {
+    try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+    try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+  }
+  /** 0 = unaware, 1 = system aware, 2 = per-monitor aware (what we need). */
+  public static int Awareness() { try { return GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()); } catch { return -1; } }
+  public static int[] VirtualScreen() { return new int[] { GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79) }; }
 
   public static uint ProcessOf(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
 
@@ -505,6 +517,7 @@ while ($true) {
   if ($line.Trim() -eq '') { continue }
   $req = $null
   try {
+    [GLNative]::DpiAware()
     $req = $line | ConvertFrom-Json
     switch ("$($req.cmd)") {
       'windows' { Reply $req.id $true (TopWindows) }
@@ -517,6 +530,7 @@ while ($true) {
       }
       'step' { Reply $req.id $true (Step $req.window $req.step) }
       'ping' { Reply $req.id $true 'pong' }
+      'screen' { Reply $req.id $true ([ordered]@{ awareness = [GLNative]::Awareness(); virtual = [GLNative]::VirtualScreen(); cursor = [GLNative]::Cursor() }) }
       default { Reply $req.id $false "Unknown command $($req.cmd)" }
     }
   } catch {
