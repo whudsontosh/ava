@@ -19,8 +19,11 @@ $ref = Get-ChildItem $refRoot -Directory |
   Sort-Object { [version]$_.Name.TrimStart('v') } -Descending | Select-Object -First 1
 if (-not $ref) { throw "No .NET Framework 4.x reference assemblies under $refRoot" }
 $ref = $ref.FullName
+# The real Windows API metadata is in a versioned folder (UnionMetadata\10.0.x.y); the "Facade" one only forwards.
 $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata" -Recurse -Filter Windows.winmd |
-  Sort-Object { $_.Directory.Name } -Descending | Select-Object -First 1
+  Where-Object { $_.Directory.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+  Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+if (-not $winmd) { throw 'Windows.winmd (Windows SDK) not found' }
 Write-Host "csc: $csc"; Write-Host "refs: $ref"; Write-Host "winmd: $($winmd.FullName)"
 
 function Compile([string]$name, [string[]]$refs, [string[]]$sources) {
