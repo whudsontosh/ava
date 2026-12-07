@@ -4,6 +4,7 @@
 import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
+import { log } from './log';
 
 export interface WinInfo { hwnd: number; title: string; app: string; rect: [number, number, number, number] | null; front?: boolean; here?: boolean; offLimits?: string | null }
 export interface Control { id: number; role: string; name: string; rect: [number, number, number, number]; value?: string; disabled?: boolean; focused?: boolean; password?: boolean; checked?: boolean }
@@ -32,7 +33,7 @@ export async function readText(target: { window?: string | number; rect?: [numbe
 export const ocrCheck = () => call<{ ok: boolean; language: string; error: string }>('ocrcheck', {}, 30_000);
 /** A screenshot of the monitor containing a point (real pixels), JPEG base64, sized for Claude unless full. */
 export const shot = (opts: { at?: [number, number]; full?: boolean }) =>
-  call<{ data: string; bounds: [number, number, number, number]; imgW: number; imgH: number; cursor: [number, number] }>('shot', opts, 20_000);
+  call<{ file: string; bounds: [number, number, number, number]; imgW: number; imgH: number; cursor: [number, number]; byMouse: boolean }>('shot', opts, 20_000);
 export const cursorTest = (x: number, y: number) => call<{ got: [number, number]; was: [number, number] }>('cursortest', { x: Math.round(x), y: Math.round(y) });
 export const speechCheck = () => call<{ recognizers: number; error: string }>('speechcheck', {}, 30_000);
 export const screenInfo = () => call<{ awareness: number; virtual: number[]; cursor: number[] }>('screen');
@@ -90,6 +91,7 @@ function start(): Promise<void> {
       proc = null;
       ready = null;
       if (!started) { clearTimeout(boot); reject(new Error(`The Windows automation helper didn't start: ${err.trim().slice(0, 300) || 'no details'}`)); }
+      log('helper exited', started ? '(was running)' : '(never started)', err.trim().slice(-500));
       for (const [, w] of waiting) { clearTimeout(w.timer); w.reject(new Error('The automation helper stopped.')); }
       waiting.clear();
     });

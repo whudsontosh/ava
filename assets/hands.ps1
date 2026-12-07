@@ -630,7 +630,8 @@ function ReadText($req) {
   return $out
 }
 
-# A screenshot of the monitor the mouse is on (or the one containing a point), sized for Claude:
+# A screenshot of the monitor the mouse is on (by the helper's own reading of the cursor, in real pixels, so it
+# can't be confused by display scaling), or of the monitor containing a point, sized for Claude:
 # at most 1568 px on the long edge and about 1.1 megapixels. Bounds are real screen pixels.
 function Shot($req) {
   if ($null -ne $req.at) { $p = @($req.at); $b = [System.Windows.Forms.Screen]::FromPoint((New-Object System.Drawing.Point ([int]$p[0]), ([int]$p[1]))).Bounds }
@@ -651,15 +652,18 @@ function Shot($req) {
     $g.DrawImage($src, 0, 0, $sw, $sh)
     $g.Dispose(); $src.Dispose()
   }
-  $ms = New-Object System.IO.MemoryStream
+  # Written to a file, not sent as text: Windows PowerShell's JSON writer refuses strings over ~2 MB, which a
+  # full-resolution capture exceeds.
+  $script:shotN = 1 + [int]$script:shotN
+  $file = Join-Path ([System.IO.Path]::GetTempPath()) ("ava-shot-{0}-{1}.jpg" -f [System.Diagnostics.Process]::GetCurrentProcess().Id, $script:shotN)
   $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
   $q = 82; if ($req.full) { $q = 92 }  # full-size pictures are cropped (ask about an area), so keep text crisp
   $ep = New-Object System.Drawing.Imaging.EncoderParameters 1
   $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]$q)
-  $img.Save($ms, $enc, $ep)
+  $img.Save($file, $enc, $ep)
   $img.Dispose()
   $c = [GLNative]::Cursor()
-  return [ordered]@{ data = [Convert]::ToBase64String($ms.ToArray()); bounds = @($b.X, $b.Y, $w, $h); imgW = $sw; imgH = $sh; cursor = @($c[0], $c[1]) }
+  return [ordered]@{ file = $file; bounds = @($b.X, $b.Y, $w, $h); imgW = $sw; imgH = $sh; cursor = @($c[0], $c[1]); byMouse = ($null -eq $req.at) }
 }
 
 function Reply($id, $ok, $value) {

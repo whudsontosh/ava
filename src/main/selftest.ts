@@ -1,10 +1,13 @@
 // Settings → Self-test: checks the parts that only work on a real Windows PC, in a few seconds, with a hint for
 // anything that fails. The panel adds the microphone check (it can see audio devices).
 import { app, screen } from 'electron';
+import fs from 'node:fs';
 import type { SelfTestItem } from '../shared/api';
 import { claudeBinary, refreshClaudeAuth } from './claudecode';
 import { cursorTest, handsAvailable, ocrCheck, screenInfo, shot, speechCheck } from './hands';
 import { getSettings } from './settings';
+import { logPath, recentLog } from './log';
+import { lastShotHow } from './overlay';
 
 const item = (name: string, ok: boolean | null, detail: string): SelfTestItem => ({ name, ok, detail });
 
@@ -41,8 +44,15 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
     mon = r.bounds;
     const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const k = d.scaleFactor;
+    const o = process.platform === 'win32' ? screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }) : { x: d.bounds.x, y: d.bounds.y };
     const same = Math.abs(r.bounds[2] - Math.round(d.bounds.width * k)) <= 2 && Math.abs(r.bounds[3] - Math.round(d.bounds.height * k)) <= 2;
-    out.push(item('Screenshot (monitor with the mouse)', same, `${r.bounds[2]}×${r.bounds[3]} at ${r.bounds[0]},${r.bounds[1]}, ${Math.round(k * 100)}% scaling${same ? '' : `; Electron thinks this monitor is ${Math.round(d.bounds.width * k)}×${Math.round(d.bounds.height * k)}: tell Claude about this result`}.`));
+    const all = screen.getAllDisplays().map((x) => `${Math.round(x.bounds.width * x.scaleFactor)}×${Math.round(x.bounds.height * x.scaleFactor)} @${Math.round(x.scaleFactor * 100)}%`).join(', ');
+    out.push(item('Screenshot (monitor with the mouse)', same,
+      `Helper sees the mouse at ${r.cursor[0]},${r.cursor[1]} on a ${r.bounds[2]}×${r.bounds[3]} monitor at ${r.bounds[0]},${r.bounds[1]}. ` +
+      `Ava's windows think it's the ${Math.round(d.bounds.width * k)}×${Math.round(d.bounds.height * k)} monitor at ${o.x},${o.y} (${Math.round(k * 100)}%). Monitors: ${all}.` +
+      (same ? '' : ' These disagree: send this line to Claude.')));
+    fs.promises.unlink(r.file).catch(() => {});
+    out.push(item('Last screenshot taken', /^helper/.test(lastShotHow) ? true : lastShotHow === 'none yet' ? null : false, lastShotHow));
   } catch (e) { out.push(item('Screenshot', false, e instanceof Error ? e.message : String(e))); }
 
   // Mouse: put it at the middle of this monitor; Windows and Electron must both agree where it is.
@@ -65,6 +75,8 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
     out.push(item('Speech recognition (hold Ctrl+Alt)', sp.recognizers > 0, sp.recognizers > 0 ? `${sp.recognizers} Windows speech recognizer(s) installed.` : 'No Windows speech recognizer: Settings → Time & language → Speech, add a speech language.'));
   } catch (e) { out.push(item('Speech recognition', false, e instanceof Error ? e.message : String(e))); }
 
+  const problems = recentLog(30).filter((l) => /fail|differs|exited|couldn't|empty/i.test(l)).slice(-4);
+  if (problems.length) out.push(item('Recent problems', false, problems.map((l) => l.slice(11, 19) + ' ' + l.slice(25)).join(' · ') + ` (full log: ${logPath()})`));
   out.push(item('App control', getSettings().allowControl ? true : null, getSettings().allowControl ? 'On (asks before each app).' : 'Off: turn on "Control apps" to let Ava click and type.'));
   return out;
 }

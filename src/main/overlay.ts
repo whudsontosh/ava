@@ -6,6 +6,7 @@
 //  - Ctrl+Alt+S: hide or show what's drawn.
 import { app, BrowserWindow, clipboard, nativeImage, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, type Display, type NativeImage } from 'electron';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatEvent, OverlayEvent, OverlayOpen } from '../shared/api';
 import { accountReady, Agent, type Screenshot } from './agent';
@@ -19,6 +20,7 @@ import { handsAvailable, setCaptureGuard, shot as handsShot, warmHands } from '.
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
 import { saveNote } from './notes';
+import { log } from './log';
 import { mcpRule } from './permissions';
 import { briefingNow, rememberEvents, startRoutine } from './routine';
 import { deleteWorkflow, describeStep, findWorkflow, listWorkflows, saveWorkflow, workflowFromPrompt, type Workflow } from './workflows';
@@ -321,7 +323,7 @@ async function lookNow(near?: [number, number, number, number] | null) {
   const w = ensureWindow();
   const visible = w.isVisible();
   if (visible) { w.setOpacity(0); await new Promise((r) => setTimeout(r, 60)); }
-  const img = await grab(display, SHOT_EDGE);
+  const img = await grab(display, SHOT_EDGE, !near);
   if (visible) w.setOpacity(1);
   if (!img) return null;
   const cursor = screen.getCursorScreenPoint();
@@ -449,29 +451,51 @@ const grabbedBounds = new Map<number, { x: number; y: number; w: number; h: numb
 /** A display's real-pixel bounds: as measured by the last capture of it, else worked out by Electron. */
 function physOf(d: Display) { return grabbedBounds.get(d.id) ?? physicalBounds(d); }
 
-/** Screenshot of one display. edge: the long edge in pixels (0 = full resolution). */
-async function grab(display: Display, edge: number): Promise<NativeImage | null> {
-  // On Windows, capture by real screen position through the helper: Electron's screen sources sometimes don't
-  // match its displays on multi-monitor setups, which showed Claude the wrong monitor.
+/** How the last screenshot was taken (for the self-test). */
+export let lastShotHow = 'none yet';
+
+/**
+ * Screenshot of one display. edge: the long edge in pixels (0 = full resolution). byMouse: it's the monitor under
+ * the mouse — then the Windows helper picks the monitor from its own reading of the cursor (real pixels), so
+ * display scaling can't make it capture another screen.
+ */
+async function grab(display: Display, edge: number, byMouse = false): Promise<NativeImage | null> {
   if (handsAvailable()) {
     try {
       const pb = physicalBounds(display);
-      const r = await handsShot({ at: [Math.round(pb.x + pb.w / 2), Math.round(pb.y + pb.h / 2)], full: edge === 0 });
-      const img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
+      const r = await handsShot(byMouse ? { full: edge === 0 } : { at: [Math.round(pb.x + pb.w / 2), Math.round(pb.y + pb.h / 2)], full: edge === 0 });
+      const buf = await fs.promises.readFile(r.file);
+      fs.promises.unlink(r.file).catch(() => {});
+      const img = nativeImage.createFromBuffer(buf);
       if (!img.isEmpty()) {
         grabbedBounds.set(display.id, { x: r.bounds[0], y: r.bounds[1], w: r.bounds[2], h: r.bounds[3] });
+        const expectW = Math.round(display.bounds.width * display.scaleFactor);
+        lastShotHow = `helper, ${r.byMouse ? 'monitor under the mouse' : 'by position'}: ${r.bounds[2]}x${r.bounds[3]} at ${r.bounds[0]},${r.bounds[1]}`;
+        if (Math.abs(expectW - r.bounds[2]) > 2) log('screenshot: helper monitor', r.bounds, 'differs from Electron display', display.id, display.bounds, display.scaleFactor);
         return img;
       }
-    } catch (e) { console.warn('[ava] helper screenshot failed, using Electron\'s:', e); }
+      log('screenshot: helper returned an empty image');
+    } catch (e) { log('screenshot: helper failed, falling back to Electron:', e); }
   }
   try {
     const pw = display.size.width * display.scaleFactor, ph = display.size.height * display.scaleFactor;
     const k = edge ? fitScale(pw, ph, edge) : 1;
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(pw * k), height: Math.round(ph * k) } });
-    const src = sources.find((s) => s.display_id === String(display.id)) ?? (sources.length === 1 ? sources[0] : undefined);
+    let src = sources.find((s) => s.display_id === String(display.id));
+    // Electron's sources don't always line up with its displays on multi-monitor PCs: double-check by shape, and
+    // with several monitors and no sure match, take nothing rather than the wrong screen.
+    const ratio = (img: NativeImage) => { const z = img.getSize(); return z.height ? z.width / z.height : 0; };
+    const want = pw / ph;
+    if (src && Math.abs(ratio(src.thumbnail) - want) > 0.02) src = undefined;
+    if (!src) {
+      const same = sources.filter((s) => Math.abs(ratio(s.thumbnail) - want) <= 0.02);
+      src = sources.length === 1 ? sources[0] : same.length === 1 ? same[0] : undefined;
+    }
+    lastShotHow = src ? `Electron (${sources.length} screens)` : `none: couldn't tell which of ${sources.length} screens is yours`;
+    log('screenshot:', lastShotHow);
     return src && !src.thumbnail.isEmpty() ? src.thumbnail : null;
   } catch (e) {
-    console.error('[ava] screenshot failed:', e);
+    log('screenshot failed:', e);
     return null;
   }
 }
@@ -496,7 +520,7 @@ function screenshotAround(display: Display, local: { x: number; y: number }) {
   if (wasVisible) w.setOpacity(0);
   return (async () => {
     if (wasVisible) await new Promise((r) => setTimeout(r, 50));
-    const img = await grab(display, SHOT_EDGE);
+    const img = await grab(display, SHOT_EDGE, true);
     if (wasVisible) w.setOpacity(1);
     return img ? toShot(img, { x: 0, y: 0, w: display.bounds.width, h: display.bounds.height }, local, "Screenshot of the user's screen") : null;
   })();
@@ -551,7 +575,7 @@ export async function openAreaSelect() {
   const w = ensureWindow();
   overlayAgent.warm();
   if (w.isVisible()) { w.setOpacity(0); await new Promise((r) => setTimeout(r, 60)); }
-  const img = await grab(display, 0);
+  const img = await grab(display, 0, true);
   w.setOpacity(1);
   if (!img) return;
   area = { image: img, display };
