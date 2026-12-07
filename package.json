@@ -1,7 +1,7 @@
 {
   "name": "ava-desktop",
   "productName": "Ava",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
@@ -12,7 +12,7 @@
     "dev": "npm run build && electron . --dev",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
-    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs && node test/rename.test.cjs",
+    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs && node test/rename.test.cjs && node test/textfind.test.cjs && node test/productivity.test.cjs",
     "release": "npm version patch -m \"Release v%s\" && git push --follow-tags"
   },
   "build": {

@@ -6,7 +6,8 @@
 // never types into password fields, and Esc stops it between steps. Claude is told to ask you in its answer before
 // anything that sends, buys, posts or deletes.
 import type { ToolHandler } from './agent';
-import { handsAvailable, listWindows, readWindow, runStep, whois, windowAt, type Control, type Step, type WinInfo } from './hands';
+import { handsAvailable, listWindows, readText, readWindow, runStep, whois, windowAt, type Control, type Step, type WinInfo } from './hands';
+import { describeText, pickText } from './textfind';
 import { getSettings } from './settings';
 import type { ToolContext } from './tools';
 
@@ -37,7 +38,7 @@ const describe = (c: Control) => {
   return s;
 };
 
-const windowLine = (w: WinInfo) => `- ${w.front ? '(front) ' : ''}${w.app} — "${w.title}"${w.offLimits ? ` [off limits: ${w.offLimits}]` : ''}`;
+const windowLine = (w: WinInfo) => `- ${w.front ? '(front) ' : ''}${w.here ? '(on the screen they\'re using) ' : ''}${w.app} — "${w.title}"${w.offLimits ? ` [off limits: ${w.offLimits}]` : ''}`;
 
 /** Steps' x/y (and to_x/to_y, path) come from the latest look screenshot; the helper wants real screen pixels. */
 function convertStep(raw: Record<string, unknown>, toPhysical: (x: number, y: number) => { x: number; y: number } | null): Record<string, unknown> | string {
@@ -70,6 +71,30 @@ function pointsOf(step: Record<string, unknown>): { x: number; y: number }[] {
   if (Array.isArray(step.path)) pts.push(...(step.path as { x: number; y: number }[]));
   if (typeof step.to_x === 'number' && typeof step.to_y === 'number') pts.push({ x: step.to_x, y: step.to_y });
   return pts;
+}
+
+/** Where some text is on screen (real pixels): in a window (hwnd / name / 'front') or '@screen'. */
+export async function locateText(target: string | number, query: string, nth = 1): Promise<{ x: number; y: number; rect: [number, number, number, number]; text: string } | string> {
+  try {
+    const r = await readText({ window: target });
+    const p = pickText(r, query, nth);
+    return typeof p === 'string' ? p : { x: p.x, y: p.y, rect: p.hit.rect, text: p.hit.text };
+  } catch (e) { return e instanceof Error ? e.message : String(e); }
+}
+
+/** at_text / to_text in a step → real-pixel x, y / to_x, to_y (by reading the screen). */
+async function resolveTextTargets(step: Record<string, unknown>, target: string | number): Promise<string | null> {
+  for (const [key, kx, ky] of [['at_text', 'x', 'y'], ['to_text', 'to_x', 'to_y']] as const) {
+    const q = step[key];
+    if (typeof q !== 'string' || !q.trim()) continue;
+    const at = await locateText(target, q, key === 'at_text' && typeof step.nth === 'number' ? step.nth : 1);
+    if (typeof at === 'string') return at;
+    step[kx] = at.x; step[ky] = at.y;
+    delete step[key];
+    if (key === 'at_text') delete step.id; else delete step.to_id;
+  }
+  delete step.nth;
+  return null;
 }
 
 export const _test = { convertStep, pointsOf };
@@ -118,33 +143,41 @@ export function makeControlTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'read_window',
-      description: 'Read a window\'s controls (buttons, fields, menus, links, list items, text), each with an id to use in act or point_at. window: "front" (default), part of its title, or the app name (e.g. "notepad", "spotify", "chrome").',
-      shape: (z: Z) => ({ window: z.string().optional() }),
+      description: 'Read a window\'s controls (buttons, fields, menus, links, list items, text), each with an id to use in act or point_at. window: "front" (default: the top window on the monitor their mouse is on), part of its title, or the app name (e.g. "notepad", "spotify", "chrome"). text: true also reads the words visible on screen with Windows\' text recognition (brings the window to the front) — for games, canvases, PDFs, remote desktops and apps that list few controls; it happens automatically when a window has almost no controls. Visible text can then be clicked with at_text in act.',
+      shape: (z: Z) => ({ window: z.string().optional(), text: z.boolean().optional() }),
       async run(input) {
         const g = gate(); if (g) return err(g);
-        const target = (input as { window?: string })?.window || 'front';
+        const i = (input ?? {}) as { window?: string; text?: boolean };
+        const target = i.window || 'front';
         try {
           const r = await readWindow(target);
           lastRead = { window: r.window, controls: new Map(r.elements.map((c) => [c.id, c])) };
           const head = `${r.window.app} — "${r.window.title}": ${r.elements.length} controls${r.truncated ? ' (more not shown; read again after scrolling or narrowing down)' : ''}.`;
-          return ok([head, ...r.elements.map(describe)].join('\n'));
+          const parts = [head, ...r.elements.map(describe)];
+          if (i.text || r.elements.length < 6) {
+            try {
+              const t = await readText({ window: r.window.hwnd });
+              parts.push('', `Text on screen (${t.lines.length} lines; click any with at_text):`, describeText(t));
+            } catch (e) { parts.push('', `(Couldn't read the text on screen: ${e instanceof Error ? e.message : String(e)})`); }
+          }
+          return ok(parts.join('\n'));
         } catch (e) { return err(e instanceof Error ? e.message : String(e)); }
       },
     },
     {
       name: 'act',
-      description: `Use an app for the user with the keyboard and mouse: run steps, then get a screenshot of the result. window: as in read_window (default "front"), or "screen" to use the mouse anywhere on screen (taskbar, desktop, between windows; mouse steps only, x/y only). Steps (up to 10), each with do:
+      description: `Use an app for the user with the keyboard and mouse: run steps, then get a screenshot of the result. window: as in read_window (default "front" = the top window on the monitor their mouse is on), or "screen" to use the mouse anywhere on screen (taskbar, desktop, between windows; mouse steps only, x/y only). Steps (up to 10), each with do:
 - invoke {id}: press a button, toggle a checkbox, select an item, open a menu (by control id, without moving the mouse). Prefer this when it works.
 - set_value {id, text}: fill a field (never passwords).
-- click {id or x,y, button?: left|right|middle, clicks?: 1-3 (3 = select a line/paragraph), mods?: [ctrl|shift|alt] (e.g. ctrl+click to multi-select, shift+click to select a range), hold_ms?: long press}. double_click and right_click are shorthands.
-- move {id or x,y}: move the pointer there and leave it (hover: tooltips, hover menus, revealing hidden buttons).
-- drag {id or x,y → to_id or to_x,to_y, path?: [{x,y}...] points in between (up to 60, for drawing or curves), button?, mods?, ms?: 150-4000}: drag and drop, move/resize windows by their title bar or edges, sliders, select text or a range of cells, draw.
+- click {id or x,y or at_text, button?: left|right|middle, clicks?: 1-3 (3 = select a line/paragraph), mods?: [ctrl|shift|alt] (e.g. ctrl+click to multi-select, shift+click to select a range), hold_ms?: long press}. double_click and right_click are shorthands.
+- move {id or x,y or at_text}: move the pointer there and leave it (hover: tooltips, hover menus, revealing hidden buttons).
+- drag {id or x,y or at_text → to_id or to_x,to_y or to_text, path?: [{x,y}...] points in between (up to 60, for drawing or curves), button?, mods?, ms?: 150-4000}: drag and drop, move/resize windows by their title bar or edges, sliders, select text or a range of cells, draw.
 - type {text, id?}: type into the focused field (or that control). Newlines press Enter.
 - key {keys}: a key or shortcut like "enter", "ctrl+s", "alt+f4", "ctrl+shift+t".
 - scroll {dir: up|down|left|right, amount?, id? or x,y}.
 - focus {id?}: bring the window (or a control) into focus.
 - wait {ms}: up to 5000.
-x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After clicks and drags the pointer goes back where the user had it (keep_cursor: true to leave it). Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
+at_text: words visible on screen to click (Windows text recognition finds them; nth?: which one if several), e.g. {do: click, at_text: "Export PDF"}; works where controls have no ids. x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After clicks and drags the pointer goes back where the user had it (keep_cursor: true to leave it). Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
       shape: (z: Z) => {
         const pt = z.object({ x: z.number(), y: z.number() });
         return {
@@ -155,6 +188,7 @@ x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After cli
             to_id: z.number().optional(), to_x: z.number().optional(), to_y: z.number().optional(), path: z.array(pt).max(60).optional(),
             button: z.enum(['left', 'right', 'middle']).optional(), clicks: z.number().optional(),
             mods: z.array(z.enum(['ctrl', 'shift', 'alt'])).optional(), hold_ms: z.number().optional(), keep_cursor: z.boolean().optional(),
+            at_text: z.string().optional(), to_text: z.string().optional(), nth: z.number().optional(),
             text: z.string().optional(), keys: z.string().optional(),
             dir: z.enum(['up', 'down', 'left', 'right']).optional(), amount: z.number().optional(), ms: z.number().optional(),
           })).min(1).max(10),
@@ -182,9 +216,11 @@ x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After cli
             const conv = convertStep(raw, ctx.toPhysical);
             if (typeof conv === 'string') return err(conv);
             const step = conv;
+            const textErr = await resolveTextTargets(step, screenWide ? '@screen' : w!.hwnd);
+            if (textErr) { done.push(`${n + 1}. failed: ${textErr}`); break; }
             if (screenWide) {
               // Ask for each app the mouse would touch (the app under each point), like for a window.
-              if (typeof step.id === 'number' || typeof step.to_id === 'number') return err('On the whole screen use x, y from a look screenshot, not control ids.');
+              if (typeof step.id === 'number' || typeof step.to_id === 'number') return err('On the whole screen use x, y from a look screenshot or at_text, not control ids.');
               for (const p of pointsOf(step)) {
                 let at: WinInfo;
                 try { at = await windowAt(p.x, p.y); } catch (e) { return err(e instanceof Error ? e.message : String(e)); }

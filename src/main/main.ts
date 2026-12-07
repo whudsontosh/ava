@@ -7,14 +7,16 @@ import './migrate-first'; // Ghostline → Ava: must run before any other module
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import path from 'node:path';
 import { finishRename } from './rename';
-import type { AppInfo, AuthStatus, PanelSettings } from '../shared/api';
+import { runSelfTest } from './selftest';
+import { deleteWorkflow, describeStep, listWorkflows, onWorkflowsChange } from './workflows';
+import type { AppInfo, AuthStatus, PanelSettings, ShortcutName } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
 import { addCalendar, listCalendars, removeCalendar } from './calendar';
 import { openMindmaps, setupMindmaps } from './mindmapWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
-import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { warmHands } from './hands';
 import { applyCompanion, setupCompanion } from './companion';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
@@ -73,6 +75,7 @@ function start() {
   onClaudeAuthChange(() => toPanel('auth:changed'));
   onMemoryChange(() => toPanel('memory:changed'));
   onHistoryChange(() => toPanel('history:changed'));
+  onWorkflowsChange(() => { toPanel('wf:changed'); rebuildTrayMenu(); });
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
@@ -198,13 +201,47 @@ function rebuildTrayMenu() {
 
 const TAP_FALLBACK = 'Control+Shift+Space';
 
-function registerShortcuts() {
-  const reg = (accel: string, fn: () => void, what: string) => {
-    if (!globalShortcut.register(accel, fn)) console.warn(`[ava] couldn't claim ${accel} (${what}); another app may use it`);
-  };
-  reg('Control+Shift+A', () => void openAreaSelect(), 'ask about an area');
-  reg('Control+Alt+S', () => toggleVisible(), 'hide/show');
-  reg(getSettings().hotkey, () => togglePanel(), 'panel');
+const SHORTCUT_ACTIONS: Record<ShortcutName, () => void> = {
+  panel: () => togglePanel(),
+  area: () => void openAreaSelect(),
+  overlay: () => toggleVisible(),
+  clipboard: () => void openClipboardPrompt(),
+  note: () => void openNotePrompt(),
+};
+let claimed: string[] = [];
+const currentShortcuts = (): Record<ShortcutName, string> => ({ ...getSettings().shortcuts, panel: getSettings().hotkey });
+
+/** (Re)claim the global shortcuts from settings. Returns the ones another app already had. */
+function registerShortcuts(): ShortcutName[] {
+  for (const a of claimed) globalShortcut.unregister(a);
+  claimed = [];
+  const failed: ShortcutName[] = [];
+  for (const [name, accel] of Object.entries(currentShortcuts()) as [ShortcutName, string][]) {
+    if (!accel) continue;
+    try {
+      if (globalShortcut.register(accel, SHORTCUT_ACTIONS[name])) claimed.push(accel);
+      else { failed.push(name); console.warn(`[ava] couldn't claim ${accel} (${name}); another app may use it`); }
+    } catch { failed.push(name); }
+  }
+  return failed;
+}
+
+function setShortcut(name: ShortcutName, accel: string): { ok: boolean; error?: string } {
+  if (!(name in SHORTCUT_ACTIONS)) return { ok: false, error: 'Unknown shortcut.' };
+  const a = accel.trim();
+  if (a && !/^((Control|Alt|Shift|Super)\+)+[A-Za-z0-9]$|^((Control|Alt|Shift|Super)\+)+(F([1-9]|1[0-9]|2[0-4])|Space|Tab|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Plus|Minus|[`\-=\[\];',./\\])$|^F([1-9]|1[0-9]|2[0-4])$/.test(a)) return { ok: false, error: 'Use at least one of Ctrl, Alt, Shift or Win plus a key.' };
+  const taken = (Object.entries(currentShortcuts()) as [ShortcutName, string][]).find(([n, v]) => n !== name && v && v.toLowerCase() === a.toLowerCase());
+  if (taken) return { ok: false, error: `Already used for ${taken[0]}.` };
+  if (a === 'Control+Shift+Space' && process.platform === 'win32') { /* fine on Windows (the tap is polled) */ }
+  const before = currentShortcuts();
+  if (name === 'panel') updateSettings({ hotkey: a }); else updateSettings({ shortcuts: { ...getSettings().shortcuts, [name]: a } });
+  const failed = registerShortcuts();
+  if (a && failed.includes(name)) {
+    if (name === 'panel') updateSettings({ hotkey: before.panel }); else updateSettings({ shortcuts: { ...getSettings().shortcuts, [name]: before[name] } });
+    registerShortcuts();
+    return { ok: false, error: 'Another app already uses that shortcut.' };
+  }
+  return { ok: true };
 }
 
 /** The Ctrl+Shift tap and the Ctrl+Alt hold (polled; see tap.ts). Off Windows: Ctrl+Shift+Space instead of the tap. */
@@ -233,6 +270,8 @@ function panelSettings(): PanelSettings {
     speed: s.speed, speak: s.speak, voice: s.voice, holdToTalk: s.holdToTalk, tapToAsk: s.tapToAsk,
     screenContext: s.screenContext, allowOpen: s.allowOpen, allowControl: s.allowControl, companion: s.companion,
     openAtLogin: app.getLoginItemSettings().openAtLogin,
+    webSearch: s.webSearch, briefingOn: s.briefingOn, briefingTime: s.briefingTime, briefingCity: s.briefingCity,
+    headsUpMinutes: s.headsUpMinutes, shortcuts: currentShortcuts(),
   };
 }
 
@@ -287,6 +326,11 @@ function wireIpc() {
         if (key === 'allowControl' || key === 'allowOpen') restartAgent();
         if (key === 'allowControl' && value) warmHands();
         break;
+      case 'webSearch': updateSettings({ webSearch: !!value }); restartAgent(); break;
+      case 'briefingOn': updateSettings({ briefingOn: !!value }); break;
+      case 'briefingTime': if (/^\d{1,2}:\d{2}$/.test(String(value))) updateSettings({ briefingTime: String(value) }); break;
+      case 'briefingCity': updateSettings({ briefingCity: String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) }); break;
+      case 'headsUpMinutes': updateSettings({ headsUpMinutes: Math.max(0, Math.min(60, Math.round(Number(value) || 0))) }); break;
       case 'openAtLogin':
         // Only the installed copy registers itself (a dev run would register Electron).
         if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!value });
@@ -306,6 +350,14 @@ function wireIpc() {
   ipcMain.handle('cal:remove', (_e, id: unknown) => { removeCalendar(String(id ?? '')); return listCalendars(); });
   ipcMain.on('cal:show', () => { hidePanel(); showScheduleNow(); });
   ipcMain.on('maps:open', () => { hidePanel(); openMindmaps(); });
+  ipcMain.handle('shortcut:set', (_e, name: unknown, accel: unknown) => ({ ...setShortcut(String(name) as ShortcutName, String(accel ?? '').slice(0, 60)), settings: panelSettings() }));
+  const wfInfo = () => listWorkflows().map((w) => ({ id: w.id, name: w.name, description: w.description, steps: w.steps.map(describeStep) }));
+  ipcMain.handle('wf:list', () => wfInfo());
+  ipcMain.on('wf:run', (_e, id: unknown) => { hidePanel(); setTimeout(() => void runWorkflowFromUi(String(id)), 250); });
+  ipcMain.handle('wf:delete', (_e, id: unknown) => { deleteWorkflow(String(id)); return wfInfo(); });
+  ipcMain.on('briefing:now', () => { hidePanel(); runBriefingNow(); });
+  ipcMain.on('email:check', () => { hidePanel(); triageInbox(); });
+  ipcMain.handle('selftest:run', () => runSelfTest());
   ipcMain.handle('history:list', () => listHistory());
   ipcMain.handle('history:clear', () => clearHistory());
   ipcMain.on('panel:ask', (_e, text: unknown) => {

@@ -40,6 +40,8 @@ export interface AgentOptions {
   mcpServers?: () => Record<string, Record<string, unknown>>;
   /** Ask the user before Claude uses an MCP server's tool; true allows it. */
   allowMcp?: (server: string, tool: string) => Promise<boolean>;
+  /** Claude Code's own tools to switch on (pre-approved), e.g. WebSearch and WebFetch. */
+  builtinTools?: () => string[];
 }
 
 export interface Screenshot {
@@ -171,9 +173,9 @@ export class Agent {
         effort: 'low',
         title: 'Ava',
         systemPrompt: this.opts.system(),
-        tools: [],
+        tools: this.opts.builtinTools?.() ?? [],
         mcpServers: { ...(this.opts.mcpServers?.() ?? {}), ...(server ? { ava: server } : {}) } as Record<string, never>,
-        allowedTools: tools.map((t) => `mcp__ava__${t.name}`),
+        allowedTools: [...tools.map((t) => `mcp__ava__${t.name}`), ...(this.opts.builtinTools?.() ?? [])],
         // Our own tools are pre-approved; anything else (your MCP servers' tools) goes through canUseTool, which asks you.
         permissionMode: 'default',
         canUseTool: async (toolName: string, input: Record<string, unknown>) => {

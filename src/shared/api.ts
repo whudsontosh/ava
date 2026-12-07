@@ -55,7 +55,17 @@ export interface PanelSettings {
   allowControl: boolean;
   companion: 'off' | 'corner' | 'cursor';
   openAtLogin: boolean;
+  webSearch: boolean;
+  briefingOn: boolean;
+  briefingTime: string;
+  briefingCity: string;
+  headsUpMinutes: number;
+  /** Global shortcuts (Electron accelerators): panel, area, overlay, clipboard, note. */
+  shortcuts: Record<ShortcutName, string>;
 }
+
+export type ShortcutName = 'panel' | 'area' | 'overlay' | 'clipboard' | 'note';
+export interface WorkflowInfo { id: string; name: string; description: string; steps: string[] }
 
 export interface MemoryList {
   facts: { id: string; text: string }[];
@@ -103,6 +113,15 @@ export interface GhostApi {
   checkUpdates(): Promise<void>;
   installUpdate(): Promise<void>;
   onUpdate(cb: (u: UpdateState) => void): () => void;
+  /** Change a global shortcut ('' removes it). Fails if another app already uses it. */
+  setShortcut(name: ShortcutName, accel: string): Promise<{ ok: boolean; error?: string; settings: PanelSettings }>;
+  workflows(): Promise<WorkflowInfo[]>;
+  runWorkflow(id: string): void;
+  deleteWorkflow(id: string): Promise<WorkflowInfo[]>;
+  onWorkflows(cb: () => void): () => void;
+  briefingNow(): void;
+  checkEmail(): void;
+  selfTest(): Promise<SelfTestItem[]>;
   hide(): void;
   quit(): void;
   /** Fired each time the panel opens. */
@@ -118,7 +137,7 @@ export interface Mark { x: number; y: number; w: number; h: number; label?: stri
 export type OverlayEvent =
   | { type: 'marks'; marks: Mark[] }
   | { type: 'confirm'; id: string; title: string; detail: string }
-  | { type: 'reminder'; id: string; text: string }
+  | { type: 'reminder'; id: string; text: string; kind?: string }
   /** Ask about an area: the frozen screen to drag a rectangle on. */
   | { type: 'select'; image: string }
   | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
@@ -143,6 +162,10 @@ export interface OverlayOpen {
   /** Text to put in the prompt; submitted at once when submit is true (voice, quick ask from the panel). */
   text?: string;
   submit?: boolean;
+  /** Opened by the clipboard shortcut: what was copied (the full text stays in the app and goes with the question). */
+  clip?: { chars: number; preview: string };
+  /** Opened by the quick-note shortcut: Enter saves a note instead of asking. */
+  note?: boolean;
   /** Opened by "hold Ctrl+Alt to talk": show the listening state instead of a typing prompt. */
   listening?: boolean;
   /** Read answers aloud, and with which voice. */
@@ -176,6 +199,9 @@ export interface MapsApi {
   toggleMaximize(): void;
 }
 
+/** One line of Settings → Self-test (ok null = not checked / informational). */
+export interface SelfTestItem { name: string; ok: boolean | null; detail: string }
+
 export interface CalendarInfo { id: string; name: string; color: string }
 
 export interface OverlayApi {
@@ -202,6 +228,8 @@ export interface OverlayApi {
   idle(): void;
   /** Open Ava's panel (account, settings). */
   openPanel(): void;
+  /** Save a quick note (no Claude); resolves to what was saved, for the confirmation. */
+  saveNote(text: string): Promise<string>;
   /** The schedule for other days (◂ TODAY ▸ on a schedule card). */
   schedule(from: string, to: string): Promise<import('./visuals').ScheduleData>;
 }

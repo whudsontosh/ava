@@ -138,6 +138,50 @@
 
   // ---- schedule, mind maps, calendar links ---------------------------------------------------------------------
   $('open-schedule').addEventListener('click', () => g.showSchedule());
+  $('check-email').addEventListener('click', () => g.checkEmail());
+  $('briefing-now').addEventListener('click', () => g.briefingNow());
+  async function loadWorkflows() {
+    const list = await g.workflows();
+    $('wf').replaceChildren(...list.map((w) => {
+      const li = document.createElement('li');
+      const t = document.createElement('span'); t.className = 'what';
+      const b = document.createElement('b'); b.textContent = w.name;
+      const sm = document.createElement('small'); sm.textContent = w.description || w.steps.join(' · '); sm.title = w.steps.join('\n');
+      t.append(b, sm);
+      const run = document.createElement('button'); run.className = 'run'; run.textContent = 'RUN';
+      run.addEventListener('click', () => g.runWorkflow(w.id));
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Delete this workflow';
+      x.addEventListener('click', async () => {
+        if (x.dataset.sure) { await g.deleteWorkflow(w.id); void loadWorkflows(); return; }
+        x.dataset.sure = '1'; x.textContent = 'DELETE?'; setTimeout(() => { delete x.dataset.sure; x.textContent = '✕'; }, 3000);
+      });
+      li.append(t, run, x);
+      return li;
+    }));
+    $('wf-empty').hidden = list.length > 0;
+  }
+  g.onWorkflows(() => void loadWorkflows());
+  void loadWorkflows();
+  $('selftest-btn').addEventListener('click', async () => {
+    const btn = $<HTMLButtonElement>('selftest-btn'), ul = $('selftest');
+    btn.disabled = true; btn.textContent = 'CHECKING…'; ul.hidden = false; ul.replaceChildren();
+    const items: import('../shared/api').SelfTestItem[] = await g.selfTest().catch((e) => [{ name: 'Self-test', ok: false, detail: String(e) }]);
+    // The microphone can only be seen from a page.
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const mics = devs.filter((d) => d.kind === 'audioinput').length;
+      items.push({ name: 'Microphone', ok: mics > 0, detail: mics ? `${mics} microphone(s) found.` : 'No microphone found: plug one in or check Windows sound settings.' });
+    } catch { items.push({ name: 'Microphone', ok: null, detail: 'Could not check.' }); }
+    ul.replaceChildren(...items.map((it) => {
+      const li = document.createElement('li'); li.className = it.ok === true ? 'ok' : it.ok === false ? 'bad' : 'info';
+      const m = document.createElement('span'); m.className = 'mark'; m.textContent = it.ok === true ? '✓' : it.ok === false ? '✗' : '–';
+      const b = document.createElement('b'); b.textContent = it.name;
+      const sm = document.createElement('small'); sm.textContent = it.detail;
+      li.append(m, b, sm);
+      return li;
+    }));
+    btn.disabled = false; btn.textContent = 'RUN AGAIN';
+  });
   $('open-maps').addEventListener('click', () => g.openMindmaps());
   function showCals(list: import('../shared/api').CalendarInfo[]) {
     $('cals').replaceChildren(...list.map((c) => {
@@ -184,11 +228,18 @@
 
   // ---- settings ------------------------------------------------------------------------------------------------
   const toggles = [...document.querySelectorAll<HTMLInputElement>('input[data-set]')];
+  const selects = [...document.querySelectorAll<HTMLSelectElement>('select[data-set]')];
   const speedBtns = [...document.querySelectorAll<HTMLButtonElement>('#speed button')];
   const compBtns = [...document.querySelectorAll<HTMLButtonElement>('#companion button')];
   function showSettings(s: Settings) {
     settings = s;
-    for (const t of toggles) t.checked = !!s[t.dataset.set as keyof Settings];
+    for (const t of toggles) {
+      const v = s[t.dataset.set as keyof Settings];
+      if (t.type === 'checkbox') t.checked = !!v;
+      else if (document.activeElement !== t) t.value = String(v ?? '');
+    }
+    for (const sel of selects) if (document.activeElement !== sel) sel.value = String(s[sel.dataset.set as keyof Settings] ?? '');
+    showShortcuts(s);
     speedBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.speed)));
     compBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.companion)));
     $('key-talk').hidden = !s.holdToTalk;
@@ -196,7 +247,60 @@
     const sel = $<HTMLSelectElement>('voice');
     if (sel.value !== s.voice) sel.value = s.voice;
   }
-  for (const t of toggles) t.addEventListener('change', async () => showSettings(await g.set(t.dataset.set as keyof Settings, t.checked as never)));
+  for (const t of toggles) t.addEventListener('change', async () => showSettings(await g.set(t.dataset.set as keyof Settings, (t.type === 'checkbox' ? t.checked : t.value) as never)));
+  for (const sel of selects) sel.addEventListener('change', async () => showSettings(await g.set(sel.dataset.set as keyof Settings, Number(sel.value) as never)));
+
+  // ---- shortcuts: click one, press the new keys (Esc cancels, Backspace removes it) --------------------------------
+  const SC_LABELS: [import('../shared/api').ShortcutName, string][] = [
+    ['panel', 'Open this panel'], ['area', 'Ask about an area'], ['clipboard', 'Clipboard actions'], ['note', 'Quick note'], ['overlay', 'Hide / show cards'],
+  ];
+  const pretty = (a: string) => a ? a.replace(/Control/g, 'Ctrl').replace(/Super/g, 'Win').split('+').join(' + ') : '—';
+  const kbd = (a: string) => a ? a.replace(/Control/g, 'Ctrl').replace(/Super/g, 'Win').split('+').map((k) => `<kbd>${k.replace(/[<>&]/g, '')}</kbd>`).join('+') : '<em>off</em>';
+  let recording: string | null = null;
+  function showShortcuts(s: Settings) {
+    document.querySelectorAll<HTMLElement>('#keys [data-key]').forEach((li) => {
+      const a = s.shortcuts?.[li.dataset.key as keyof Settings['shortcuts']] ?? '';
+      li.hidden = !a;
+      (li.firstElementChild as HTMLElement).innerHTML = kbd(a);
+    });
+    if (recording) return;
+    $('shortcuts').replaceChildren(...SC_LABELS.map(([name, label]) => {
+      const li = document.createElement('li');
+      const w = document.createElement('span'); w.className = 'what'; w.textContent = label;
+      const k = document.createElement('button'); k.className = 'key'; k.textContent = pretty(s.shortcuts?.[name] ?? ''); k.title = 'Click, then press the new shortcut';
+      const x = document.createElement('button'); x.className = 'clear'; x.textContent = '✕'; x.title = 'Turn this shortcut off';
+      x.addEventListener('click', () => void change(name, ''));
+      k.addEventListener('click', () => {
+        recording = name; k.classList.add('rec'); k.textContent = 'PRESS KEYS…';
+        const onKey = (e: KeyboardEvent) => {
+          e.preventDefault(); e.stopPropagation();
+          if (e.key === 'Escape') return done(null);
+          if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+          const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean) as string[];
+          const code = e.code;
+          const key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(code) ? code
+            : ({ Space: 'Space', Tab: 'Tab', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert', Delete: 'Delete', Minus: 'Minus', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`' } as Record<string, string>)[code];
+          if (!key) return;
+          if (!mods.length && !/^F\d/.test(key)) { $('sc-state').textContent = 'HOLD CTRL, ALT, SHIFT OR WIN WITH THE KEY'; return; }
+          done([...mods, key].join('+'));
+        };
+        const done = (accel: string | null) => {
+          window.removeEventListener('keydown', onKey, true);
+          recording = null;
+          if (accel === null) { showShortcuts(settings!); return; }
+          void change(name, accel);
+        };
+        window.addEventListener('keydown', onKey, true);
+      });
+      li.append(w, k, x);
+      return li;
+    }));
+  }
+  async function change(name: import('../shared/api').ShortcutName, accel: string) {
+    const r = await g.setShortcut(name, accel);
+    $('sc-state').textContent = r.ok ? (accel ? `SET: ${pretty(accel).toUpperCase()}` : 'TURNED OFF') : (r.error ?? 'COULD NOT SET IT').toUpperCase();
+    showSettings(r.settings);
+  }
   speedBtns.forEach((b) => b.addEventListener('click', async () => showSettings(await g.set('speed', b.dataset.v as Settings['speed']))));
   compBtns.forEach((b) => b.addEventListener('click', async () => showSettings(await g.set('companion', b.dataset.v as Settings['companion']))));
 

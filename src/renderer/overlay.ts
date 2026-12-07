@@ -150,18 +150,41 @@
   }
 
   // ---- the prompt at the cursor -------------------------------------------------------------------------------
-  function openAsk(at: { x: number; y: number }, text = '') {
+  const CLIP_ACTIONS: [string, string][] = [
+    ['SUMMARIZE', 'Summarize my clipboard'],
+    ['REWRITE', 'Rewrite my clipboard so it reads clearly and naturally'],
+    ['FIX', 'Fix the spelling and grammar in my clipboard'],
+    ['TRANSLATE', 'Translate my clipboard into English (or, if it is English, into French)'],
+    ['EXPLAIN', 'Explain my clipboard simply'],
+    ['REPLY', 'Draft a reply to the message in my clipboard'],
+  ];
+  function openAsk(at: { x: number; y: number }, text = '', extra: { clip?: { chars: number; preview: string }; note?: boolean } = {}) {
     closeAsk();
     const el = document.createElement('form');
-    el.className = 'panel ask hit';
-    const mark = document.createElement('span'); mark.className = 'a-mark'; mark.textContent = '›';
+    el.className = `panel ask hit${extra.note ? ' noting' : ''}`;
+    const mark = document.createElement('span'); mark.className = 'a-mark'; mark.textContent = extra.note ? '✎' : '›';
     const input = document.createElement('textarea');
     input.rows = 1; input.spellcheck = true;
-    input.placeholder = hasKey ? 'Ask anything…' : 'Sign in first: press Enter to open Ava';
+    input.placeholder = extra.note ? 'Quick note… (Enter saves it)' : extra.clip ? 'What should I do with it? (or pick one below)' : hasKey ? 'Ask anything… (note: … saves a note)' : 'Sign in first: press Enter to open Ava';
     input.value = text;
     const eye = document.createElement('button');
     eye.type = 'button'; eye.className = 'a-eye'; eye.title = 'Let Ava see your screen (Tab)';
     el.append(mark, input, eye);
+    if (extra.note) eye.hidden = true;
+    if (extra.clip) {
+      const c = document.createElement('div'); c.className = 'a-clip';
+      const what = document.createElement('div'); what.className = 'a-clip-what';
+      what.textContent = `CLIPBOARD · ${extra.clip.chars.toLocaleString()} CHARS`;
+      const pv = document.createElement('div'); pv.className = 'a-clip-preview'; pv.textContent = extra.clip.preview;
+      const row = document.createElement('div'); row.className = 'a-clip-acts';
+      for (const [label, q] of CLIP_ACTIONS) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = q;
+        b.addEventListener('click', () => void submit(q));
+        row.append(b);
+      }
+      c.append(what, pv, row);
+      el.append(c);
+    }
     layer.append(el);
     const sync = () => { eye.textContent = screenOn ? 'SCREEN ●' : 'SCREEN ○'; eye.classList.toggle('on', screenOn); };
     sync();
@@ -191,8 +214,19 @@
     ask = null;
   }
 
+  let noteMode = false;
   async function submit(textArg?: string) {
     const q = (textArg ?? ask?.input.value ?? '').trim();
+    // Quick notes are saved right away, without Claude: "note: call the bank" (or the note shortcut).
+    const nm = /^(?:note|n)\s*:\s*([\s\S]+)$/i.exec(q);
+    if ((noteMode && q) || nm) {
+      const saved = await api.saveNote(nm ? nm[1] : q);
+      noteMode = false;
+      closeAsk();
+      showReminder(saved, 'NOTE SAVED');
+      setTimeout(() => layer.querySelectorAll<HTMLElement>('.panel.reminder').forEach((p) => { if (p.textContent?.includes(saved)) closePanel(p); }), 2600);
+      return;
+    }
     if (!hasKey) { api.openPanel(); closeAsk(); maybeIdle(); return; }
     if (!q) return;
     const at = ask ? { x: ask.el.offsetLeft, y: ask.el.offsetTop } : { x: Math.max(GAP, Math.min(view.width - ASK_W - GAP, cursor.x + 14)), y: Math.max(GAP, Math.min(view.height - 120, cursor.y + 18)) };
@@ -357,8 +391,8 @@
   }
 
   // ---- reminders -----------------------------------------------------------------------------------------------
-  function showReminder(text: string) {
-    const { el, body } = panel({ kind: 'REMINDER', title: '', width: 320, cls: 'reminder pinned', pin: false });
+  function showReminder(text: string, kind = 'REMINDER') {
+    const { el, body } = panel({ kind, title: '', width: 320, cls: 'reminder pinned', pin: false });
     const t = document.createElement('div'); t.className = 'r-text'; t.textContent = text;
     body.append(t, button('GOT IT', 'Dismiss', () => closePanel(el), 'c-btn yes'));
     el.style.left = view.width - 320 - 24 + 'px';
@@ -515,7 +549,7 @@
     switch (e.type) {
       case 'marks': showMarks(e.marks); break;
       case 'confirm': showConfirm(e.id, e.title, e.detail); break;
-      case 'reminder': showReminder(e.text); break;
+      case 'reminder': showReminder(e.text, e.kind); break;
       case 'select': startSelect(e.image); break;
       case 'status': showStatus(e.text); break;
       case 'visual': showVisual(e.visual, document.body); break;
@@ -545,7 +579,8 @@
     if (o.reset) { layer.querySelectorAll<HTMLElement>('.panel, .region').forEach((p) => p.remove()); marksLayer.replaceChildren(); }
     if (o.listening) return; // the voice event follows
     if (o.submit && o.text) { void submit(o.text); return; }
-    openAsk(o.region ? { x: o.region.x + o.region.w, y: o.region.y - 18 } : cursor, o.text ?? '');
+    noteMode = !!o.note;
+    openAsk(o.region ? { x: o.region.x + o.region.w, y: o.region.y - 18 } : cursor, o.text ?? '', { clip: o.clip, note: o.note });
     setInteractive(false); // the cursor isn't over the prompt; clicks elsewhere still go to your apps
   });
   api.onBlur(() => {

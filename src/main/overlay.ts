@@ -4,7 +4,7 @@
 //  - Ctrl+Shift+A: ask about an area. The screen freezes, you drag a rectangle, and its picture goes with the question.
 //  - Hold Ctrl+Alt: talk instead of typing.
 //  - Ctrl+Alt+S: hide or show what's drawn.
-import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, type Display, type NativeImage } from 'electron';
+import { app, BrowserWindow, clipboard, nativeImage, desktopCapturer, globalShortcut, ipcMain, Notification, screen, session, type Display, type NativeImage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ChatEvent, OverlayEvent, OverlayOpen } from '../shared/api';
@@ -13,11 +13,17 @@ import { addHistory } from './history';
 import { memoryPrompt, startReminderClock } from './memory';
 import { sdkServers } from './mcp';
 import { getSettings, updateSettings } from './settings';
-import { setCompanion } from './companion';
-import { controlRect, forgetControls, makeControlTools } from './control';
-import { warmHands } from './hands';
+import { hideCompanionBriefly, setCompanion } from './companion';
+import { controlRect, forgetControls, locateText, makeControlTools } from './control';
+import { handsAvailable, setCaptureGuard, shot as handsShot, warmHands } from './hands';
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
+import { saveNote } from './notes';
+import { mcpRule } from './permissions';
+import { briefingNow, rememberEvents, startRoutine } from './routine';
+import { deleteWorkflow, describeStep, findWorkflow, listWorkflows, saveWorkflow, workflowFromPrompt, type Workflow } from './workflows';
+import { classify, openTarget } from './tools';
+import { runStep } from './hands';
 import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, saveMap, type MapOp } from './mindmaps';
 import { onExpand, openMindmaps } from './mindmapWindow';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
@@ -79,10 +85,13 @@ function systemPrompt(): string {
     "You are Ava, an AI companion on the user's Windows desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held Ctrl+Alt and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.",
     'Be quick and direct. Keep the written answer short: one to four sentences, or a few bullets. Visuals carry the detail.',
     "When a picture would explain better than words, call show_visuals once, early: a mindmap for a topic's parts, a flow for a process or decision, a chart for quantities, a timeline for order in time, a table to compare, steps for a how-to or demonstration, a model for a physical object or machine. Simple questions need no visuals. Never repeat the visuals in your text.",
+    "For email (if you have a mail tool, e.g. Gmail from their Claude account): search and read freely; to triage, show a show_visuals table (From | Subject | When | What it needs) of what needs attention, newest first, and offer drafts. Create drafts rather than sending; only send, reply, forward or delete when they clearly ask, and Ava will ask them to confirm each one.",
+    "Productivity: set_clipboard puts text on their clipboard (use it whenever you produce text they'll paste). Quick notes they save live in the mind map called Notes (under Inbox); when they ask to sort or review notes, use mind_map. When they describe a routine they repeat, offer to save it with workflow so they can run it in one click.",
     "When they ask about their schedule, calendar or plans, call show_schedule (not show_visuals) with the dates they mean. When they want a mind map they can keep, edit or add to later, use mind_map instead of a show_visuals mindmap.",
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
+    getSettings().webSearch ? 'You can search the web (WebSearch) and read pages (WebFetch) for anything current: news, weather, prices, opening hours, docs. Do it without asking when the answer depends on today; mention the source briefly.' : '',
     getSettings().allowControl ? [
       "You can also use the user's apps when they ask you to do something on their computer: windows to see what's open, read_window to get a window's controls (with ids), act to invoke, fill, click, type, press keys and scroll, and look for a screenshot. act also has full mouse control: any button, double/triple clicks, ctrl/shift/alt+click, long press, hover (move), and drag (drag and drop, sliders, selecting, moving or resizing windows, drawing along a path); window: screen uses the mouse anywhere (taskbar, desktop, between windows). Prefer control ids (invoke, set_value) over coordinates; for coordinates, look first. Work in small batches and check the screenshot each act returns. Ava asks the user before you use each app.",
       'Before anything that sends a message, posts, buys, pays, deletes or changes account settings, stop and ask the user in your answer instead of doing it. Never type passwords or payment details.',
@@ -94,6 +103,7 @@ function systemPrompt(): string {
 
 export const overlayAgent = new Agent(chat, {
   system: systemPrompt,
+  builtinTools: () => (getSettings().webSearch ? ['WebSearch', 'WebFetch'] : []),
   tools: [
     {
       name: SHOW_VISUALS_NAME,
@@ -119,6 +129,7 @@ export const overlayAgent = new Agent(chat, {
         const i = input as { from: string; to: string; title?: string; events?: { title: string; start: string; end?: string; all_day?: boolean; location?: string; calendar?: string }[] };
         const extra = (i.events ?? []).slice(0, 300).map((e) => ({ title: String(e.title ?? '').slice(0, 140), start: e.start, end: e.end ?? e.start, allDay: !!e.all_day, location: e.location?.slice(0, 120), calendar: e.calendar?.slice(0, 40) }));
         const data = await getSchedule(i.from, i.to, extra);
+        rememberEvents(data.events);
         chat({ type: 'visuals', id, visuals: [{ kind: 'schedule', title: (i.title ?? '').slice(0, 80) || undefined, ...data }] });
         const fmt = (e: (typeof data.events)[number]) => {
           const s = new Date(e.start), en = new Date(e.end);
@@ -193,6 +204,48 @@ color: amber, teal, blue, pink, white, rust.`,
         }
       },
     },
+    {
+      name: 'workflow',
+      description: `The user's saved workflows: routines Ava replays step by step without you (they run them from the panel, the tray, or by typing "run <name>"). Use save when they ask to save/automate a routine ("every morning I open…", "save what we just did as…"); steps should find things by visible text so they survive windows moving. Actions: list; save {name, description, steps}; run {name} (asks them first); delete {name}.
+Steps: {do: open, target: url | app name | file/folder path} · {do: wait, ms} · {do: focus, window: app or title} · {do: key, keys: "ctrl+t", window?} · {do: type, text, window?} · {do: click, text: visible words to click, nth?, button?: right, clicks?: 2, window?} · {do: scroll, dir: up|down, amount?, window?}. window defaults to the top window on their current screen. Add waits after opening apps or pages (1500-4000 ms).`,
+      shape: (z) => ({
+        action: z.enum(['list', 'save', 'run', 'delete']),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        steps: z.array(z.object({
+          do: z.enum(['open', 'wait', 'focus', 'key', 'type', 'click', 'scroll']),
+          target: z.string().optional(), ms: z.number().optional(), window: z.string().optional(), keys: z.string().optional(),
+          text: z.string().optional(), nth: z.number().optional(), button: z.enum(['left', 'right']).optional(), clicks: z.number().optional(),
+          dir: z.enum(['up', 'down']).optional(), amount: z.number().optional(),
+        })).optional(),
+      }),
+      async run(input) {
+        const i = input as { action: string; name?: string; description?: string; steps?: unknown[] };
+        if (i.action === 'list') {
+          const l = listWorkflows();
+          return { text: l.length ? l.map((w) => `${w.name}: ${w.description || w.steps.map(describeStep).join(', ')}`).join('\n') : 'No workflows saved yet.' };
+        }
+        if (i.action === 'save') {
+          const r = saveWorkflow(i.name, i.description, i.steps);
+          return typeof r === 'string' ? { text: r, isError: true } : { text: `Saved "${r.name}" (${r.steps.length} steps). They can run it from Ava's panel, the tray menu, or by typing "run ${r.name}".` };
+        }
+        const wf = findWorkflow(i.name ?? '');
+        if (!wf) return { text: `No workflow called "${i.name ?? ''}". Use list.`, isError: true };
+        if (i.action === 'delete') { deleteWorkflow(wf.id); return { text: `Deleted "${wf.name}".` }; }
+        return { text: await runWorkflow(wf) };
+      },
+    },
+    {
+      name: 'set_clipboard',
+      description: 'Put text on the user\'s clipboard so they can paste it (Ctrl+V): a rewritten paragraph, a translation, a reply draft, a command, a list. Use when they ask you to copy something, or after transforming clipboard text.',
+      shape: (z) => ({ text: z.string() }),
+      async run(input) {
+        const t = String((input as { text?: unknown })?.text ?? '');
+        if (!t.trim()) return { text: 'Nothing to copy.', isError: true };
+        await clipboard.writeText(t.slice(0, 200_000));
+        return { text: `Copied ${t.length} characters to the clipboard.` };
+      },
+    },
     ...makeTools(toolContext()),
     ...makeControlTools(toolContext()),
   ],
@@ -200,15 +253,19 @@ color: amber, teal, blue, pink, white, rust.`,
   // Your MCP servers: asked once per server per conversation.
   async allowMcp(server, tool) {
     const key = `mcp:${server.toLowerCase()}`;
-    if (allowedApps.has(key)) return true;
-    // Reading your calendar (for the schedule display) doesn't ask; creating, changing or deleting events still does.
-    if (/calendar/i.test(server) && /^(list|get|search)_|^suggest_time$/i.test(tool)) return true;
     const name = server.replace(/^claude_ai_/i, '').replace(/_/g, ' ');
-    const yes = await askUser(`Let Ava use ${name}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${name} connection. Allowed until this conversation ends.`);
+    const action = tool.replace(/_/g, ' ');
+    const verdict = mcpRule(server, tool);
+    if (verdict === 'allow') return true;
+    // Sending, forwarding, replying and deleting are confirmed every single time, never for the whole conversation.
+    if (verdict === 'every-time') return askUser(`${name}: ${action}?`, `Claude wants to ${action} with your ${name} connection. This one is asked every time.`);
+    if (allowedApps.has(key)) return true;
+    const yes = await askUser(`Let Ava use ${name}?`, `Claude wants to use "${action}" from your ${name} connection. Allowed until this conversation ends.`);
     if (yes) allowedApps.add(key);
     return yes;
   },
 });
+
 
 function toolContext(): ToolContext {
   return {
@@ -234,6 +291,11 @@ function toolContext(): ToolContext {
       else win?.setIgnoreMouseEvents(true, { forward: true });
     },
     allowedApps,
+    findText: async (text, nth) => {
+      if (!handsAvailable()) return 'Reading text on screen only works on Windows.';
+      const r = await locateText('@screen', text, nth);
+      return typeof r === 'string' ? r : { rect: r.rect, text: r.text };
+    },
   };
 }
 
@@ -268,7 +330,7 @@ async function lookNow(near?: [number, number, number, number] | null) {
   const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
   const r = toShot(img, rect, local, "Screenshot of the user's screen");
   if (onThis || !visible) lastSent = r.meta;
-  const pb = physicalBounds(display);
+  const pb = physOf(display);
   lastPhys = { ...pb, imgW: r.meta.imgW, imgH: r.meta.imgH };
   return { data: r.shot.data, meta: r.meta };
 }
@@ -382,8 +444,26 @@ function onDisplay(display: Display): boolean {
   return moved;
 }
 
+/** The real-pixel bounds of the monitor last captured for each display (from the capture itself). */
+const grabbedBounds = new Map<number, { x: number; y: number; w: number; h: number }>();
+/** A display's real-pixel bounds: as measured by the last capture of it, else worked out by Electron. */
+function physOf(d: Display) { return grabbedBounds.get(d.id) ?? physicalBounds(d); }
+
 /** Screenshot of one display. edge: the long edge in pixels (0 = full resolution). */
 async function grab(display: Display, edge: number): Promise<NativeImage | null> {
+  // On Windows, capture by real screen position through the helper: Electron's screen sources sometimes don't
+  // match its displays on multi-monitor setups, which showed Claude the wrong monitor.
+  if (handsAvailable()) {
+    try {
+      const pb = physicalBounds(display);
+      const r = await handsShot({ at: [Math.round(pb.x + pb.w / 2), Math.round(pb.y + pb.h / 2)], full: edge === 0 });
+      const img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
+      if (!img.isEmpty()) {
+        grabbedBounds.set(display.id, { x: r.bounds[0], y: r.bounds[1], w: r.bounds[2], h: r.bounds[3] });
+        return img;
+      }
+    } catch (e) { console.warn('[ava] helper screenshot failed, using Electron\'s:', e); }
+  }
   try {
     const pw = display.size.width * display.scaleFactor, ph = display.size.height * display.scaleFactor;
     const k = edge ? fitScale(pw, ph, edge) : 1;
@@ -430,7 +510,8 @@ function openMessage(display: Display, moved: boolean, hasKey: boolean, extra: P
 }
 
 /** Open the prompt at the mouse cursor (the Ctrl+Shift tap). Opens at once; the screenshot is taken alongside. */
-export async function openAtCursor() {
+export async function openAtCursor(extra: Partial<OverlayOpen> = {}) {
+  clipText = null;
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
   const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
@@ -439,7 +520,7 @@ export async function openAtCursor() {
   promptSpot = { display, local };
   pending = getSettings().screenContext ? screenshotAround(display, local) : null;
   const moved = onDisplay(display);
-  const msg = openMessage(display, moved, await hasAccount(), local);
+  const msg = openMessage(display, moved, await hasAccount(), { ...local, ...extra });
   hasContent = true; hiddenByUser = false;
   whenLoaded(() => {
     const w = ensureWindow();
@@ -448,6 +529,20 @@ export async function openAtCursor() {
     forceFront(w);
   });
 }
+
+/** What was on the clipboard when the clipboard prompt opened; it goes with the next question. */
+let clipText: string | null = null;
+
+/** The clipboard shortcut: the prompt at the cursor with what you copied and quick actions. */
+export async function openClipboardPrompt() {
+  const text = (await clipboard.readText()).trim();
+  if (!text) { showCard('Copy some text first, then press the clipboard shortcut.', 'Ava', undefined, false, 'CLIPBOARD'); return; }
+  await openAtCursor({ clip: { chars: text.length, preview: text.replace(/\s+/g, ' ').slice(0, 160) } });
+  clipText = text.slice(0, 60_000);
+}
+
+/** The quick-note shortcut: a prompt that saves what you type as a note. */
+export async function openNotePrompt() { await openAtCursor({ note: true }); }
 
 /** Ctrl+Shift+A: freeze the screen and let the user drag a rectangle to ask about. */
 export async function openAreaSelect() {
@@ -545,7 +640,98 @@ export async function showScheduleOffline() {
   whenLoaded(() => { ensureWindow().show(); event({ type: 'visual', visual: { kind: 'schedule', title: 'Next 7 days', ...data } }); });
 }
 
-export async function askFromPanel(text: string) {
+// ---- workflows --------------------------------------------------------------------------------------------------
+let workflowBusy = false;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Run a saved workflow step by step (no Claude). Asks first; Esc stops it. Returns what happened. */
+export async function runWorkflow(wf: Workflow, opts: { ask?: boolean } = {}): Promise<string> {
+  if (workflowBusy) return 'Another workflow is running.';
+  const needsHands = wf.steps.some((st) => st.do !== 'open' && st.do !== 'wait');
+  if (needsHands && !handsAvailable()) return 'Workflows that click and type only run on Windows.';
+  if (needsHands && !getSettings().allowControl) return 'Turn on "Control apps" in Ava\'s Settings to run workflows that click and type.';
+  if (opts.ask !== false) {
+    const summary = wf.steps.map(describeStep).join(' · ');
+    if (!(await askUser(`Run "${wf.name}"?`, summary.length > 300 ? summary.slice(0, 300) + '…' : summary))) return 'Not run (you said no).';
+  }
+  workflowBusy = true;
+  stoppedFlag = false;
+  const ctx = toolContext();
+  ctx.status(`RUNNING ${wf.name.toUpperCase()} · ESC TO STOP`);
+  setCompanion('acting');
+  try {
+    for (const [i, st] of wf.steps.entries()) {
+      if (stoppedFlag) return `Stopped "${wf.name}" at step ${i + 1} (Esc).`;
+      const where = 'window' in st && st.window ? st.window : 'front';
+      try {
+        switch (st.do) {
+          case 'open': {
+            const t = classify(st.target);
+            if (typeof t === 'string') throw new Error(t);
+            const e = await openTarget(t);
+            if (e) throw new Error(e);
+            await sleep(600);
+            break;
+          }
+          case 'wait': await sleep(st.ms); break;
+          case 'focus': await runStep(st.window, { do: 'focus' }); break;
+          case 'key': await runStep(where, { do: 'key', keys: st.keys }); break;
+          case 'type': await runStep(where, { do: 'type', text: st.text }); break;
+          case 'scroll': await runStep(where, { do: 'scroll', dir: st.dir, amount: st.amount }); break;
+          case 'click': {
+            // The text may take a moment to appear (a page loading): look a few times.
+            let at: Awaited<ReturnType<typeof locateText>> = '';
+            for (let tries = 0; tries < 4; tries++) {
+              at = await locateText(where, st.text, st.nth ?? 1);
+              if (typeof at !== 'string' || stoppedFlag) break;
+              await sleep(900);
+            }
+            if (typeof at === 'string') throw new Error(at);
+            await runStep(where, { do: 'click', x: at.x, y: at.y, button: st.button ?? 'left', clicks: st.clicks ?? 1 });
+            break;
+          }
+        }
+        await sleep(250);
+      } catch (e) {
+        return `"${wf.name}" stopped at step ${i + 1} (${describeStep(st)}): ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+    return `Done: ${wf.name}.`;
+  } finally {
+    ctx.status(null);
+    workflowBusy = false;
+    setCompanion('idle');
+  }
+}
+
+/** Run from the panel or tray: the outcome shows as a card. */
+export async function runWorkflowFromUi(id: string) {
+  const wf = findWorkflow(id);
+  if (!wf) return;
+  const r = await runWorkflow(wf);
+  showCard(r, 'Ava workflow', undefined, false, 'WORKFLOW');
+}
+
+/** A Windows notification plus a small card at the top right (reminders, heads-ups, saved notes). */
+export function showCard(text: string, title = 'Ava', id = `c${Date.now()}`, notify = true, kind = 'REMINDER') {
+  if (notify) new Notification({ title, body: text }).show();
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (!ensureWindow().isVisible()) onDisplay(display);
+  hasContent = true;
+  whenLoaded(() => { ensureWindow().showInactive(); event({ type: 'reminder', id, text, kind }); });
+}
+
+export function triageInbox() {
+  void askFromPanel('Check my email', 'Triage my email inbox: find unread emails from the last 2 days (skip promotions, social and newsletters), and show a show_visuals table of the ones that need me: From | Subject | When | What it needs (reply, decide, pay, read, FYI). Newest first, at most 12 rows. Then one line: how many unread in total and which one to do first. If you have no email tool, say they can connect Gmail in their Claude account settings.');
+}
+
+export function runBriefingNow() { briefingNow((p) => void askFromPanel('Morning briefing', p)); }
+
+/** A question asked on the user's behalf can carry fuller instructions than what the prompt shows. */
+let expansion: { label: string; full: string } | null = null;
+
+export async function askFromPanel(text: string, full?: string) {
+  expansion = full ? { label: text, full } : null;
   const d = screen.getPrimaryDisplay();
   const moved = onDisplay(d);
   const msg = openMessage(d, moved, await hasAccount(), { x: Math.round(d.bounds.width / 2 - 210), y: 120, text, submit: true, screen: false });
@@ -558,6 +744,14 @@ export async function askFromPanel(text: string) {
 }
 
 export function setupOverlay(opts: { openPanel: () => void }) {
+  // Reading text on screen: Ava's own overlay and companion fade out for that moment.
+  setCaptureGuard(async () => {
+    const w = win && !win.isDestroyed() && win.isVisible() ? win : null;
+    const back = hideCompanionBriefly();
+    if (w) w.setOpacity(0);
+    await new Promise((r) => setTimeout(r, 60));
+    return () => { if (w && !w.isDestroyed()) w.setOpacity(1); back(); };
+  });
   openPanel = opts.openPanel;
   createWindow();
 
@@ -570,8 +764,22 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && !!wc?.getURL().startsWith('file://'));
 
   ipcMain.handle('overlay:ask', async (_e, text: unknown, withScreen: unknown) => {
-    const t = String(text ?? '').trim().slice(0, 20_000);
-    pendingQuestion = t;
+    const shown = String(text ?? '').trim().slice(0, 20_000);
+    let t = expansion && expansion.label === shown ? expansion.full : shown;
+    expansion = null;
+    if (clipText) {
+      t += `\n\n[Text from the user's clipboard]\n${clipText}\n[End of clipboard]\nIf you produce a new version of the text (summary, rewrite, fix, translation, reply), call set_clipboard with exactly that text so they can paste it, show it in your answer, and add one short line saying it's copied.`;
+      clipText = null;
+    }
+    pendingQuestion = shown;
+    // "run <workflow name>": replayed right here, without asking Claude.
+    const wf = !clipText ? workflowFromPrompt(shown) : null;
+    if (wf) {
+      const id = randomUUID();
+      setTimeout(() => chat({ type: 'delta', id, text: `Running **${wf.name}**…` }), 0);
+      void runWorkflow(wf, { ask: false }).then((r) => { chat({ type: 'delta', id, text: `\n\n${r}` }); chat({ type: 'done', id, stopped: false }); });
+      return { id };
+    }
     const p = withScreen ? await (pending ?? Promise.resolve(null)) : null;
     pending = null;
     stoppedFlag = false;
@@ -579,15 +787,16 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     if (p) {
       lastSent = p.meta;
       const d = screen.getDisplayNearestPoint({ x: (ensureWindow().getBounds().x) + 5, y: ensureWindow().getBounds().y + 5 });
-      const pb = physicalBounds(d);
+      const pb = physOf(d);
       // The picture covers the whole screen (or the selected area): map its pixels back to real screen pixels.
-      const k = pb.w / d.bounds.width;
-      lastPhys = { x: pb.x + p.meta.rect.x * k, y: pb.y + p.meta.rect.y * k, w: p.meta.rect.w * k, h: p.meta.rect.h * k, imgW: p.meta.imgW, imgH: p.meta.imgH };
+      const k = pb.w / d.bounds.width, ky = pb.h / d.bounds.height;
+      lastPhys = { x: pb.x + p.meta.rect.x * k, y: pb.y + p.meta.rect.y * ky, w: p.meta.rect.w * k, h: p.meta.rect.h * ky, imgW: p.meta.imgW, imgH: p.meta.imgH };
     }
     return overlayAgent.send(t, p?.shot);
   });
   ipcMain.handle('overlay:stop', () => { stoppedFlag = true; overlayAgent.stop(); });
   ipcMain.handle('overlay:reset', () => { resetConversation(); overlayAgent.warm(); });
+  ipcMain.handle('overlay:note', (_e, text: unknown) => saveNote(String(text ?? '')));
   ipcMain.handle('overlay:schedule', (_e, from: string, to: string) => getSchedule(String(from), String(to)));
   ipcMain.handle('overlay:screen', (_e, on: unknown) => {
     updateSettings({ screenContext: !!on });
@@ -626,6 +835,12 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     void askFromPanel(`In my mind map "${m.title}" [${m.id}], add 3 to 6 fresh ideas under the node "${n.text}" [${n.id}] with mind_map edit (view it first if you need context; don't duplicate what's there). Then answer in one short sentence.`);
   });
 
+  // Morning briefing and heads-ups before events.
+  startRoutine({
+    briefing: (prompt) => { new Notification({ title: 'Ava', body: 'Good morning — here\'s your day.' }).show(); void askFromPanel('Morning briefing', prompt); },
+    headsUp: (text) => showCard(text, 'Ava · coming up', undefined, true, 'COMING UP'),
+  });
+
   // Reminders: a Windows notification, plus a card at the cursor.
   startReminderClock((r) => {
     if (r.task) {
@@ -634,15 +849,11 @@ export function setupOverlay(opts: { openPanel: () => void }) {
       void askFromPanel(r.task);
       return;
     }
-    new Notification({ title: 'Ava reminder', body: r.text }).show();
-    const cursor = screen.getCursorScreenPoint();
-    const display = screen.getDisplayNearestPoint(cursor);
-    if (!ensureWindow().isVisible()) onDisplay(display);
-    hasContent = true;
-    whenLoaded(() => { ensureWindow().showInactive(); event({ type: 'reminder', id: r.id, text: r.text }); });
+    showCard(r.text, 'Ava reminder', r.id);
   });
 
-  // Start Claude Code (and the app-control helper, if it's on) now, so the first question doesn't wait for them.
-  setTimeout(() => { overlayAgent.warm(); if (getSettings().allowControl) warmHands(); }, 1500);
+  // Start Claude Code and the Windows helper now, so the first question doesn't wait for them. The helper also takes
+  // the screenshots on Windows (by real screen position, so always of the right monitor).
+  setTimeout(() => { overlayAgent.warm(); warmHands(); }, 1500);
   app.on('before-quit', () => { overlayAgent.clear(); win?.destroy(); });
 }

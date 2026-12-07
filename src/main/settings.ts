@@ -34,7 +34,21 @@ export interface Settings {
   screenContext: boolean;
   /** Set after the first-run "I'm in your tray" notice has been shown once. */
   welcomed: boolean;
+  /** Let Claude search the web and read pages (for current facts, weather, news). */
+  webSearch: boolean;
+  /** Morning briefing: on, at what time (HH:MM, local), for which city's weather, and the last day it ran. */
+  briefingOn: boolean;
+  briefingTime: string;
+  briefingCity: string;
+  briefingLast: string;
+  /** Heads-up this many minutes before calendar events (0 = off). */
+  headsUpMinutes: number;
+  /** Global shortcuts (Electron accelerators; '' = none). The panel's is `hotkey`. */
+  shortcuts: Shortcuts;
 }
+
+export interface Shortcuts { area: string; overlay: string; clipboard: string; note: string }
+export const DEFAULT_SHORTCUTS: Shortcuts = { area: 'Control+Shift+A', overlay: 'Control+Alt+S', clipboard: 'Control+Alt+C', note: 'Control+Alt+N' };
 
 const DEFAULTS: Settings = {
   authMode: 'claude',
@@ -52,6 +66,13 @@ const DEFAULTS: Settings = {
   tapToAsk: true,
   screenContext: false,
   welcomed: false,
+  webSearch: true,
+  briefingOn: true,
+  briefingTime: '08:30',
+  briefingCity: '',
+  briefingLast: '',
+  headsUpMinutes: 10,
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
 const file = () => path.join(app.getPath('userData'), 'settings.json');
@@ -61,7 +82,7 @@ export function getSettings(): Settings {
   if (cache) return cache;
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
-    cache = { ...DEFAULTS, ...raw };
+    cache = { ...DEFAULTS, ...raw, shortcuts: { ...DEFAULT_SHORTCUTS, ...(raw && typeof raw.shortcuts === 'object' ? raw.shortcuts : {}) } };
   } catch {
     cache = { ...DEFAULTS };
   }

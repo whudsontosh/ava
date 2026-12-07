@@ -49,7 +49,7 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 Still to borrow: Windows OCR for text inside images and canvases (`hands-win/src/ocr.rs`), finding controls by visible
 text across apps (`find-text`), and Roamies' voice model (`voice-win/`, Parakeet).
 
-## Ava's own (0.5.0)
+## Ava's own (0.5.0 – 0.7.0)
 
 Not in Roamies; made for one user's needs.
 
@@ -58,6 +58,9 @@ Not in Roamies; made for one user's needs.
 | Schedule display: a pinned, centred table with day navigation | `show_schedule` in `src/main/overlay.ts`, `src/main/calendar.ts`, `R.schedule` in `visuals2d.ts` |
 | Calendar source: Google Calendar via the claude.ai connector (Claude Code loads it); iCal links as a backup | read-only calendar tools auto-allowed in `allowMcp`; `ical.js` for links |
 | Saved, editable mind maps with live Claude edits | `mind_map` tool, `src/main/mindmaps.ts`, `src/main/mindmapWindow.ts`, `src/renderer/mindmap.ts` |
+| Screen text (OCR) to read and click by visible words (0.7) | `ocr` in `assets/hands.ps1` (Windows.Media.Ocr), `src/main/textfind.ts`, `at_text` in `act`, `{text}` marks |
+| Clipboard actions, quick notes, briefing, heads-ups, email triage, workflows, shortcuts, self-test (0.7) | `overlay.ts`, `notes.ts`, `routine.ts`, `permissions.ts`, `workflows.ts`, `selftest.ts` |
+| Screenshots by real screen position on Windows (multi-monitor fix, 0.7) | `shot` in `assets/hands.ps1`, `grab()` in `overlay.ts` |
 
 ## Reference: area capture on Windows
 

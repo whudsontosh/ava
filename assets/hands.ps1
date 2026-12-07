@@ -6,6 +6,7 @@
 #   {"id":2,"cmd":"read","window":"front"}                     a window's controls, numbered (ids for act)
 #   {"id":3,"cmd":"step","window":"front","step":{...}}        one action: click, invoke, set_value, type, key, scroll, focus
 #   {"id":4,"cmd":"whois","window":"notepad"}                  which window/app a target means (for permission prompts)
+#   {"id":5,"cmd":"ocr","window":"front"} or "rect":[x,y,w,h]  the text on screen there, lines and words with rectangles
 #
 # Safety, as in Roamies: never acts in terminals, system tools, credential prompts or password managers (HANDS_OFF),
 # never types into password fields, and Ava itself asks you before it controls each app.
@@ -15,6 +16,8 @@ try { [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 
 Add-Type -TypeDefinition @'
 using System;
@@ -231,8 +234,20 @@ function Cut([string]$s, [int]$n) {
   return $s
 }
 
+# The monitor the mouse is on (real pixels): the screen the user is working on.
+function MouseMonitor {
+  $c = [GLNative]::Cursor()
+  return [System.Windows.Forms.Screen]::FromPoint((New-Object System.Drawing.Point $c[0], $c[1])).Bounds
+}
+function OnMonitor($rect, $b) {
+  if (-not $rect) { return $false }
+  $cx = $rect[0] + $rect[2] / 2; $cy = $rect[1] + $rect[3] / 2
+  return ($cx -ge $b.X -and $cx -lt ($b.X + $b.Width) -and $cy -ge $b.Y -and $cy -lt ($b.Y + $b.Height))
+}
+
 function TopWindows {
   $fg = [GLNative]::GetForegroundWindow().ToInt64()
+  $mon = MouseMonitor
   $list = @()
   foreach ($w in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
     try {
@@ -241,7 +256,7 @@ function TopWindows {
       $rect = RectOf $c.BoundingRectangle
       if (-not $rect) { continue }
       $app = AppOf $c.ProcessId
-      $list += [ordered]@{ hwnd = [int64]$c.NativeWindowHandle; title = (Cut $c.Name 100); app = $app; rect = $rect; front = ([int64]$c.NativeWindowHandle -eq $fg); offLimits = (OffLimits $app) }
+      $list += [ordered]@{ hwnd = [int64]$c.NativeWindowHandle; title = (Cut $c.Name 100); app = $app; rect = $rect; front = ([int64]$c.NativeWindowHandle -eq $fg); here = (OnMonitor $rect $mon); offLimits = (OffLimits $app) }
     } catch { }
   }
   return ,$list
@@ -250,13 +265,14 @@ function TopWindows {
 # "front", a window handle, or part of a title / app name.
 function FindWindow($target) {
   if ($null -eq $target -or "$target" -eq '' -or "$target" -eq 'front') {
-    # The front window that isn't Ava itself: when you ask from Ava's prompt, its overlay has focus, but
-    # you mean the app underneath. Top-level windows come in z-order, topmost first.
-    foreach ($w in (TopWindows)) {
-      if ($SELF -contains $w.app.ToLower()) { continue }
-      return $AE::FromHandle([IntPtr]$w.hwnd)
-    }
-    throw 'No window is open.'
+    # The front window that isn't Ava itself, on the monitor the mouse is on: when you ask from Ava's prompt,
+    # its overlay has focus, but you mean the app underneath, on the screen you're using. Top-level windows come
+    # in z-order, topmost first; if nothing is open on that monitor, the topmost anywhere.
+    $all = @(TopWindows | ForEach-Object { $_ } | Where-Object { $SELF -notcontains $_.app.ToLower() })
+    if ($all.Count -eq 0) { throw 'No window is open.' }
+    $pick = $all | Where-Object { $_.here } | Select-Object -First 1
+    if (-not $pick) { $pick = $all[0] }
+    return $AE::FromHandle([IntPtr]$pick.hwnd)
   }
   $n = 0L
   if ([int64]::TryParse("$target", [ref]$n) -and $n -gt 0) { return $AE::FromHandle([IntPtr]$n) }
@@ -504,6 +520,148 @@ function Step($target, $s) {
   }
 }
 
+# ---- Text on screen (Windows' built-in OCR, Windows.Media.Ocr) ---------------------------------------------------
+# For apps and pages that don't tell UI Automation what they show (games, canvases, some browsers and installers).
+# The area is captured from the screen, so the window has to be in front: it's brought forward first.
+$script:ocrReady = $null
+$script:ocrError = ''
+function OcrInit {
+  if ($null -ne $script:ocrReady) { return $script:ocrReady }
+  try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -AssemblyName System.Windows.Forms
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Storage.FileAccessMode, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+    $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+    $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime]
+    $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
+    $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+    $script:asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+      $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $script:ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($null -eq $script:ocrEngine) { $script:ocrError = 'Windows has no text-recognition language installed (Settings > Time & language > Language: add the OCR feature).' }
+    $script:ocrReady = ($null -ne $script:ocrEngine)
+  } catch { $script:ocrReady = $false; $script:ocrError = $_.Exception.Message }
+  return $script:ocrReady
+}
+function Await($op, [Type]$type) {
+  $task = $script:asTask.MakeGenericMethod($type).Invoke($null, @($op))
+  if (-not $task.Wait(20000)) { throw 'Text recognition took too long.' }
+  return $task.Result
+}
+
+function OcrRect([int]$x, [int]$y, [int]$w, [int]$h) {
+  if (-not (OcrInit)) { throw "Text recognition isn't available: $($script:ocrError)" }
+  if ($w -lt 4 -or $h -lt 4) { throw 'That area is too small to read.' }
+  $max = [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension
+  # Small UI text reads better enlarged; very large areas are shrunk to what the engine accepts.
+  $k = 2.0
+  if ([math]::Max($w, $h) * $k -gt $max) { $k = [math]::Min(1.0, $max / [double][math]::Max($w, $h)) }
+  $src = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($src)
+  $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $g.Dispose()
+  $sw = [math]::Max(1, [int]($w * $k)); $sh = [math]::Max(1, [int]($h * $k))
+  $img = New-Object System.Drawing.Bitmap $sw, $sh
+  $g = [System.Drawing.Graphics]::FromImage($img)
+  $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g.DrawImage($src, 0, 0, $sw, $sh)
+  $g.Dispose(); $src.Dispose()
+  $file = Join-Path ([System.IO.Path]::GetTempPath()) ("ava-ocr-{0}.png" -f [System.Diagnostics.Process]::GetCurrentProcess().Id)
+  $img.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+  $img.Dispose()
+  $stream = $null
+  try {
+    $sf = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($file)) ([Windows.Storage.StorageFile])
+    $stream = Await ($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $res = Await ($script:ocrEngine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+  } finally {
+    if ($stream) { $stream.Dispose() }
+    Remove-Item $file -ErrorAction SilentlyContinue
+  }
+  $lines = @()
+  foreach ($ln in $res.Lines) {
+    $words = @()
+    $x0 = [int]::MaxValue; $y0 = [int]::MaxValue; $x1 = [int]::MinValue; $y1 = [int]::MinValue
+    foreach ($wd in $ln.Words) {
+      $r = $wd.BoundingRect
+      $rx = [int]($x + $r.X / $k); $ry = [int]($y + $r.Y / $k); $rw = [int]([math]::Ceiling($r.Width / $k)); $rh = [int]([math]::Ceiling($r.Height / $k))
+      $words += , [ordered]@{ t = $wd.Text; r = @($rx, $ry, $rw, $rh) }
+      $x0 = [math]::Min($x0, $rx); $y0 = [math]::Min($y0, $ry); $x1 = [math]::Max($x1, $rx + $rw); $y1 = [math]::Max($y1, $ry + $rh)
+    }
+    if ($words.Count -eq 0) { continue }
+    $lines += , [ordered]@{ text = $ln.Text; rect = @($x0, $y0, ($x1 - $x0), ($y1 - $y0)); words = $words }
+    if ($lines.Count -ge 400) { break }
+  }
+  return [ordered]@{ area = @($x, $y, $w, $h); lines = $lines; language = $script:ocrEngine.RecognizerLanguage.LanguageTag }
+}
+
+# Read the text in a window (brought to the front), an area, or the screen under the mouse.
+function ReadText($req) {
+  if ($null -ne $req.rect) {
+    $r = @($req.rect)
+    $cx = [int]($r[0] + $r[2] / 2); $cy = [int]($r[1] + $r[3] / 2)
+    CheckPoint $cx $cy
+    return (OcrRect ([int]$r[0]) ([int]$r[1]) ([int]$r[2]) ([int]$r[3]))
+  }
+  if ("$($req.window)" -eq '@screen') {
+    [void](OcrInit)
+    $c = [GLNative]::Cursor()
+    $b = [System.Windows.Forms.Screen]::FromPoint((New-Object System.Drawing.Point $c[0], $c[1])).Bounds
+    return (OcrRect $b.X $b.Y $b.Width $b.Height)
+  }
+  $w = FindWindow $req.window
+  $info = WinInfo $w
+  if ($info.offLimits) { throw "Ava doesn't read or control $($info.offLimits)." }
+  if (-not $info.rect) { throw 'That window is not on screen.' }
+  [void][GLNative]::Focus([IntPtr]$info.hwnd)
+  Start-Sleep -Milliseconds 120
+  $r = $info.rect
+  # Only the part that's on a screen can be captured.
+  $vs = [GLNative]::VirtualScreen()
+  $x = [math]::Max($r[0], $vs[0]); $y = [math]::Max($r[1], $vs[1])
+  $x2 = [math]::Min($r[0] + $r[2], $vs[0] + $vs[2]); $y2 = [math]::Min($r[1] + $r[3], $vs[1] + $vs[3])
+  $out = OcrRect ([int]$x) ([int]$y) ([int]($x2 - $x)) ([int]($y2 - $y))
+  $out['window'] = $info
+  return $out
+}
+
+# A screenshot of the monitor the mouse is on (or the one containing a point), sized for Claude:
+# at most 1568 px on the long edge and about 1.1 megapixels. Bounds are real screen pixels.
+function Shot($req) {
+  if ($null -ne $req.at) { $p = @($req.at); $b = [System.Windows.Forms.Screen]::FromPoint((New-Object System.Drawing.Point ([int]$p[0]), ([int]$p[1]))).Bounds }
+  else { $b = MouseMonitor }
+  $w = $b.Width; $h = $b.Height
+  $k = [math]::Min(1.0, [math]::Min(1568.0 / [math]::Max($w, $h), [math]::Sqrt(1100000.0 / ($w * $h))))
+  if ($req.full) { $k = 1.0 }
+  $src = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($src)
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, (New-Object System.Drawing.Size $w, $h))
+  $g.Dispose()
+  $sw = [math]::Max(1, [int][math]::Round($w * $k)); $sh = [math]::Max(1, [int][math]::Round($h * $k))
+  $img = $src
+  if ($sw -ne $w -or $sh -ne $h) {
+    $img = New-Object System.Drawing.Bitmap $sw, $sh
+    $g = [System.Drawing.Graphics]::FromImage($img)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.DrawImage($src, 0, 0, $sw, $sh)
+    $g.Dispose(); $src.Dispose()
+  }
+  $ms = New-Object System.IO.MemoryStream
+  $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+  $q = 82; if ($req.full) { $q = 92 }  # full-size pictures are cropped (ask about an area), so keep text crisp
+  $ep = New-Object System.Drawing.Imaging.EncoderParameters 1
+  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]$q)
+  $img.Save($ms, $enc, $ep)
+  $img.Dispose()
+  $c = [GLNative]::Cursor()
+  return [ordered]@{ data = [Convert]::ToBase64String($ms.ToArray()); bounds = @($b.X, $b.Y, $w, $h); imgW = $sw; imgH = $sh; cursor = @($c[0], $c[1]) }
+}
+
 function Reply($id, $ok, $value) {
   if ($ok) { $o = [ordered]@{ id = $id; ok = $true; result = $value } } else { $o = [ordered]@{ id = $id; ok = $false; error = "$value" } }
   [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 8))
@@ -530,6 +688,22 @@ while ($true) {
       }
       'step' { Reply $req.id $true (Step $req.window $req.step) }
       'ping' { Reply $req.id $true 'pong' }
+      'ocr' { Reply $req.id $true (ReadText $req) }
+      'shot' { Reply $req.id $true (Shot $req) }
+      'cursortest' {
+        # Put the pointer on a point, read where Windows says it is, put it back (for the self-test).
+        $was = [GLNative]::Cursor()
+        [GLNative]::MoveTo([int]$req.x, [int]$req.y); Start-Sleep -Milliseconds 60
+        $got = [GLNative]::Cursor()
+        [void][GLNative]::SetCursorPos($was[0], $was[1])
+        Reply $req.id $true ([ordered]@{ got = $got; was = $was })
+      }
+      'speechcheck' {
+        $n = 0; $err = ''
+        try { Add-Type -AssemblyName System.Speech; $n = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()).Count } catch { $err = $_.Exception.Message }
+        Reply $req.id $true ([ordered]@{ recognizers = $n; error = $err })
+      }
+      'ocrcheck' { $ok = OcrInit; $lang = ''; if ($ok) { $lang = $script:ocrEngine.RecognizerLanguage.LanguageTag }; Reply $req.id $true ([ordered]@{ ok = $ok; language = $lang; error = $script:ocrError }) }
       'screen' { Reply $req.id $true ([ordered]@{ awareness = [GLNative]::Awareness(); virtual = [GLNative]::VirtualScreen(); cursor = [GLNative]::Cursor() }) }
       default { Reply $req.id $false "Unknown command $($req.cmd)" }
     }

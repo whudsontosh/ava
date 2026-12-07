@@ -46,17 +46,27 @@
 
         <div class="quick">
           <button class="qbtn" id="open-schedule" title="Your next 7 days, from your calendar"><b>▦</b>MY SCHEDULE</button>
-          <button class="qbtn" id="open-maps" title="Your saved mind maps"><b>✦</b>MIND MAPS</button>
+          <button class="qbtn" id="open-maps" title="Your saved mind maps (notes live in the Notes map)"><b>✦</b>MIND MAPS</button>
+          <button class="qbtn" id="check-email" title="What in your inbox needs you"><b>✉</b>CHECK EMAIL</button>
+          <button class="qbtn" id="briefing-now" title="Today's schedule, reminders, weather and email"><b>☀</b>BRIEFING</button>
         </div>
+
+        <section class="block">
+          <h2>WORKFLOWS</h2>
+          <ul class="list wf" id="wf"></ul>
+          <p class="empty" id="wf-empty">Ask Ava to save a routine: “save opening my work apps as a workflow”. Run it here, from the tray, or type “run” and its name.</p>
+        </section>
 
         <section class="block">
           <h2>AT YOUR CURSOR</h2>
           <ul class="keys" id="keys">
             <li><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd> <em>tap</em></span><b>Ask anything</b></li>
-            <li><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></span><b>Ask about an area</b></li>
             <li id="key-talk"><span><kbd>Ctrl</kbd>+<kbd>Alt</kbd> <em>hold</em></span><b>Talk</b></li>
+            <li data-key="area"><span></span><b>Ask about an area</b></li>
+            <li data-key="clipboard"><span></span><b>Do something with what you copied</b></li>
+            <li data-key="note"><span></span><b>Quick note</b></li>
             <li><span><kbd>Tab</kbd> <em>in prompt</em></span><b>Let it see your screen</b></li>
-            <li><span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></span><b>Hide / show cards</b></li>
+            <li data-key="overlay"><span></span><b>Hide / show cards</b></li>
             <li><span><kbd>Esc</kbd></span><b>Stop, then clear</b></li>
           </ul>
         </section>
@@ -146,6 +156,29 @@
         </section>
 
         <section class="block">
+          <h2>DAILY</h2>
+          <label class="tog"><span>Morning briefing <small>(schedule, reminders, weather, email)</small></span><input type="checkbox" data-set="briefingOn" /><i></i></label>
+          <div class="row field-row">
+            <label>At <input type="time" data-set="briefingTime" /></label>
+            <label class="grow">Weather for <input type="text" data-set="briefingCity" placeholder="City, e.g. Edmonton" spellcheck="false" /></label>
+          </div>
+          <div class="row field-row">
+            <label class="grow">Heads-up before meetings
+              <select data-set="headsUpMinutes">
+                <option value="0">Off</option><option value="5">5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option><option value="30">30 min before</option>
+              </select>
+            </label>
+          </div>
+          <label class="tog"><span>Search the web <small>(news, weather, prices, docs)</small></span><input type="checkbox" data-set="webSearch" /><i></i></label>
+        </section>
+
+        <section class="block">
+          <h2>SHORTCUTS</h2>
+          <ul class="list shortcuts" id="shortcuts"></ul>
+          <p class="state" id="sc-state"></p>
+        </section>
+
+        <section class="block">
           <h2>CONNECTIONS (MCP)</h2>
           <ul class="list mcp" id="mcp"></ul>
           <p class="empty" id="mcp-empty">Connect apps and services Claude can use (calendar, music, smart home, your own scripts).</p>
@@ -188,6 +221,8 @@
             <span class="state" id="upd-state"></span>
             <button class="btn" id="upd-btn">CHECK FOR UPDATES</button>
           </div>
+          <div class="row"><button class="btn" id="selftest-btn" title="Check sign-in, screenshots, mouse, text reading and speech on this PC">RUN SELF-TEST</button></div>
+          <ul class="list selftest" id="selftest" hidden></ul>
           <div class="row"><button class="btn danger" id="quit">QUIT AVA</button></div>
         </section>
       </main>

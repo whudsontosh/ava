@@ -24,6 +24,7 @@ const api: OverlayApi = {
   idle: () => ipcRenderer.send('overlay:idle'),
   openPanel: () => ipcRenderer.send('overlay:panel'),
   schedule: (from, to) => ipcRenderer.invoke('overlay:schedule', from, to),
+  saveNote: (text) => ipcRenderer.invoke('overlay:note', text),
 };
 
 contextBridge.exposeInMainWorld('overlay', api);

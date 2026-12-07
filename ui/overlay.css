@@ -64,6 +64,15 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .a-eye.on { color: var(--accent-ink); background: var(--ai); border-color: var(--ai); }
 .a-hint { flex-basis: 100%; padding-left: 20px; font: 9.5px/1 var(--font-mono); letter-spacing: .18em; color: var(--ink-3); }
 
+.a-clip { flex-basis: 100%; display: grid; gap: 6px; padding: 8px 0 2px 20px; border-top: 1px solid var(--line); }
+.a-clip-what { font: 400 8px/1 var(--font-display); letter-spacing: .24em; color: var(--ai); }
+.a-clip-preview { font: 12px/1.4 var(--font-mono); color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.a-clip-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.a-clip-acts button { padding: 5px 8px; border: 1px solid var(--line-hi); font: 400 8px/1 var(--font-display); letter-spacing: .18em; color: var(--ink-2); }
+.a-clip-acts button:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.ask.noting { border-color: var(--ai); }
+.ask.noting .a-mark { color: var(--ai); text-shadow: var(--glow-t, none); }
+
 /* ---- the answer card --------------------------------------------------------------------------------------- */
 .answer .q { font: 12px/1.4 var(--font-mono); color: var(--accent); margin-bottom: 8px; white-space: pre-wrap; word-wrap: break-word; }
 .answer .q::before { content: '› '; }

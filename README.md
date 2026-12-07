@@ -36,6 +36,28 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   doing: listening, thinking, talking, using an app.
 - Keep a **history** of recent answers in the panel.
 
+Getting more done (0.7):
+
+- **Clipboard actions** (`Ctrl+Alt+C`): copy any text, press the shortcut, and pick Summarize, Rewrite, Fix,
+  Translate, Explain or Reply (or type your own). The result goes back on your clipboard, ready to paste.
+- **Quick notes** (`Ctrl+Alt+N`, or start a question with `note:`): saved instantly, without Claude, into the
+  *Notes* mind map under Inbox. Ask "sort my notes" and Ava files them into topics.
+- **Morning briefing**: at a time you choose (Settings → Daily), today's schedule, reminders, the weather for your
+  city and what in your inbox needs you. Also on the panel's *Briefing* button and the tray.
+- **Check email**: Ava reads your Gmail through your Claude account and shows what needs you as a table, with drafts
+  on request. Reading never asks; sending, replying, forwarding or deleting asks every single time.
+- **Meeting heads-ups**: a notification and a card 5–30 minutes before events (Settings → Daily).
+- **Workflows**: ask Ava to "save opening my work apps as a workflow". Run it from the panel, the tray, or by typing
+  `run work setup`; it replays without asking Claude, finding buttons by their visible text. Esc stops it.
+- **Reads text on screen**: Windows' built-in text recognition lets Ava read and click things apps don't expose
+  (games, canvases, PDFs, remote desktops): "click Export PDF" just works.
+- **Web search** for anything current (news, weather, prices, docs).
+- **Your own shortcuts**: Settings → Shortcuts; click one and press the new keys.
+- **Self-test**: Settings → System → Run self-test checks sign-in, screenshots, mouse accuracy, text reading,
+  speech and the microphone on your PC.
+- **Multi-monitor**: Ava always looks at the monitor your mouse is on, and "the front window" means the top window
+  on that monitor.
+
 Made for you specifically:
 
 - **Your schedule, on its own display.** Ask "what's my week look like?", "my schedule for the 10th to the 20th",

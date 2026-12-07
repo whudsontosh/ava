@@ -79,3 +79,10 @@ export function setupCompanion() {
   applyCompanion();
   app.on('before-quit', () => { if (follow) clearInterval(follow); win?.destroy(); });
 }
+
+/** Hide for a moment (while the screen is being read); returns a function that puts it back. */
+export function hideCompanionBriefly(): () => void {
+  if (!win || win.isDestroyed() || !win.isVisible()) return () => {};
+  win.setOpacity(0);
+  return () => { if (win && !win.isDestroyed()) win.setOpacity(1); };
+}

@@ -37,6 +37,8 @@ export interface ToolContext {
   status(text: string | null): void;
   /** Apps the user allowed Ava to control in this conversation. */
   allowedApps: Set<string>;
+  /** Where some visible text is on the screen under the mouse (real pixels), via Windows text recognition. */
+  findText?(text: string, nth?: number): Promise<{ rect: [number, number, number, number]; text: string } | string>;
 }
 
 const ok = (text: string, images?: { data: string; mimeType: string }[]) => ({ text, ...(images ? { images } : {}) });
@@ -107,10 +109,10 @@ export function makeTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'point_at',
-      description: `Point at things on the user's real screen: a glowing ring (and an optional short label) over each spot. Each mark is either {id} (a control from read_window) or {x, y, w?, h?} (pixels of the latest screenshot: one attached to their question, or from look). Up to 8 marks; number step labels ("1. Click File").
+      description: `Point at things on the user's real screen: a glowing ring (and an optional short label) over each spot. Each mark is {id} (a control from read_window), {text, nth?} (words visible on the screen, found with Windows' text recognition: "Export PDF"), or {x, y, w?, h?} (pixels of the latest screenshot: one attached to their question, or from look). Up to 8 marks; number step labels ("1. Click File").
 wait_for_click: true makes it a walkthrough step: only the first mark is shown, you wait until the user clicks it, then you get a fresh screenshot to point at the next step (or finish). Use this to teach someone how to do something one step at a time, instead of doing it for them.`,
       shape: (z: Z) => ({
-        marks: z.array(z.object({ id: z.number().optional(), x: z.number().optional(), y: z.number().optional(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional() })).min(1).max(8),
+        marks: z.array(z.object({ id: z.number().optional(), text: z.string().optional(), nth: z.number().optional(), x: z.number().optional(), y: z.number().optional(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional() })).min(1).max(8),
         wait_for_click: z.boolean().optional(),
       }),
       async run(input) {
@@ -127,6 +129,14 @@ wait_for_click: true makes it a walkthrough step: only the first mark is shown, 
             const local = r ? ctx.physToOverlay(r) : null;
             if (!local) { problems.push(`control ${o.id} isn't known or isn't on screen (read the window again)`); continue; }
             marks.push({ x: local.x + local.w / 2, y: local.y + local.h / 2, w: Math.max(18, local.w), h: Math.max(18, local.h), label });
+            continue;
+          }
+          if (typeof o.text === 'string' && o.text.trim()) {
+            const f = ctx.findText ? await ctx.findText(o.text, typeof o.nth === 'number' ? o.nth : 1) : 'reading text on screen only works on Windows';
+            if (typeof f === 'string') { problems.push(f); continue; }
+            const local = ctx.physToOverlay(f.rect);
+            if (!local) { problems.push(`"${o.text}" isn't on screen`); continue; }
+            marks.push({ x: local.x + local.w / 2, y: local.y + local.h / 2, w: Math.max(24, local.w + 12), h: Math.max(22, local.h + 10), label });
             continue;
           }
           const shot = ctx.lastShot();
@@ -166,14 +176,8 @@ wait_for_click: true makes it a walkthrough step: only the first mark is shown, 
         const allowed = await ctx.confirm(`Open ${what.kind === 'url' ? 'this site' : what.kind === 'app' ? 'this app' : 'this ' + what.kind}?`, what.label);
         if (!allowed) return ok('The user said no. Don\'t open it.');
         try {
-          if (what.kind === 'url') await shell.openExternal(what.value);
-          else if (what.kind === 'app') {
-            // `start` finds apps the way the Run box does (App Paths, PATH). The name was checked to be plain words.
-            spawn('cmd.exe', ['/d', '/c', 'start', '""', what.value], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
-          } else {
-            const e = await shell.openPath(what.value);
-            if (e) return err(`Windows couldn't open it: ${e}`);
-          }
+          const e = await openTarget(what);
+          if (e) return err(e);
           return ok(`Opened ${what.label}.`);
         } catch (e) {
           return err(`Couldn't open it: ${e instanceof Error ? e.message : String(e)}`);
@@ -183,7 +187,19 @@ wait_for_click: true makes it a walkthrough step: only the first mark is shown, 
   ];
 }
 
-type Target = { kind: 'url' | 'app' | 'file' | 'folder'; value: string; label: string };
+export type Target = { kind: 'url' | 'app' | 'file' | 'folder'; value: string; label: string };
+
+/** Open a checked target; returns an error message, or null when it worked. */
+export async function openTarget(what: Target): Promise<string | null> {
+  if (what.kind === 'url') { await shell.openExternal(what.value); return null; }
+  if (what.kind === 'app') {
+    // `start` finds apps the way the Run box does (App Paths, PATH). The name was checked to be plain words.
+    spawn('cmd.exe', ['/d', '/c', 'start', '""', what.value], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+    return null;
+  }
+  const e = await shell.openPath(what.value);
+  return e ? `Windows couldn't open it: ${e}` : null;
+}
 
 /** Decide what a target is, and refuse anything that isn't a plain link, existing path or app name. */
 export function classify(raw: string): Target | string {
