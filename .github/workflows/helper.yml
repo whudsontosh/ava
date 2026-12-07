@@ -18,3 +18,7 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: ./native/smoke.ps1 -Dir build-helper
+      - name: OCR smoke test
+        if: always()
+        shell: pwsh
+        run: ./native/smoke-ocr.ps1 -Dir build-helper

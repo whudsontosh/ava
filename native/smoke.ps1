@@ -24,8 +24,9 @@ function Ask([string]$json) {
 }
 foreach ($c in @('{"cmd":"ping"}', '{"cmd":"screen"}', '{"cmd":"windows"}', '{"cmd":"speechcheck"}')) {
   $r = Ask $c
-  if ($r -match '"ok":true') { Note "$c -> $r" } else { Bad "$c -> $r" }
+  if ($r -notmatch '"ok":true') { Bad "$c -> $r" }
 }
+Note "ping, screen, windows, speechcheck all answered" 
 Start-Process notepad.exe
 Start-Sleep -Seconds 3
 $r = Ask '{"cmd":"read","window":"notepad","max":40}'
@@ -42,18 +43,4 @@ if ($r -match "doesn't press") { Note "blocked keys guard works" } else { Bad "b
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 $p.StandardInput.Close(); $p.WaitForExit(5000) | Out-Null
 
-# OCR: a picture with known text.
-Add-Type -AssemblyName System.Drawing
-$img = Join-Path $env:RUNNER_TEMP 'ocr-test.png'
-$bmp = New-Object System.Drawing.Bitmap 900, 160
-$g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White)
-$font = New-Object System.Drawing.Font 'Segoe UI', 36
-$g.DrawString('Export PDF and Save Report', $font, [System.Drawing.Brushes]::Black, 20, 40); $g.Dispose()
-$bmp.Save($img, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
-$check = & $ocr --check | Out-String
-Note "ocr --check -> $check"
-$out = & $ocr $img | Out-String
-if ($out -match 'Export' -and $out -match 'Report') { Note "ocr read the test picture: $out" }
-elseif ($check -match '"ok":false') { Note "ocr unavailable on this runner (no OCR language): $out" }
-else { Bad "ocr -> $out" }
 if ($failed) { exit 1 }
