@@ -1,5 +1,5 @@
 // Using apps for the user, like Roamies on Windows: see what's open, look at the screen, read a window's controls,
-// and click, type, press keys and scroll in it (through hands.ts / assets/hands.ps1).
+// and click, type, press keys and scroll in it (through hands.ts and the compiled helper ava-hands.exe, source in native/).
 //
 // Safety (Roamies' rules): off until you turn on "Control apps" in Settings; Ava asks before it controls each
 // app (once per conversation); it never touches terminals, system tools, credential prompts or password managers,

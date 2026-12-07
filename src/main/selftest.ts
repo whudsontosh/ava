@@ -4,7 +4,7 @@ import { app, screen } from 'electron';
 import fs from 'node:fs';
 import type { SelfTestItem } from '../shared/api';
 import { claudeBinary, refreshClaudeAuth } from './claudecode';
-import { cursorTest, handsAvailable, ocrCheck, screenInfo, shot, speechCheck } from './hands';
+import { cursorTest, handsAvailable, ocrCheck, screenInfo, speechCheck } from './hands';
 import { getSettings } from './settings';
 import { logPath, recentLog } from './log';
 import { lastShotHow } from './overlay';
@@ -46,32 +46,16 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
   // The helper: starts, sees real pixels.
   try {
     const s = await screenInfo();
-    out.push(item('Windows helper', s.awareness === 2, s.awareness === 2 ? 'Running, using real screen pixels.' : `Running, but Windows reports DPI mode ${s.awareness} (should be 2): clicks may land off on scaled screens.`));
+    out.push(item('Windows helper (ava-hands.exe)', s.awareness === 2, s.awareness === 2 ? 'Running, using real screen pixels.' : `Running, but Windows reports DPI mode ${s.awareness} (should be 2): clicks may land off on scaled screens.`));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    const av = /malicious|antivirus|blocked/i.test(msg);
-    out.push(item('Windows helper', false, av ? 'Blocked by your antivirus (Windows Security). App control, text reading and workflows need it; screenshots don\'t.' : `Didn't start: ${msg}. App control, text reading and workflows need it.`));
+    out.push(item('Windows helper (ava-hands.exe)', false, `${msg} App control, voice, text reading and workflows need it; screenshots don't.`));
     const problems = recentLog(30).filter((l) => /fail|differs|exited|couldn't|empty/i.test(l)).slice(-4);
     if (problems.length) out.push(item('Recent problems', false, problems.map((l) => l.slice(11, 19) + ' ' + l.slice(25)).join(' · ') + ` (full log: ${logPath()})`));
     return out;
   }
 
-  // Screenshot of the monitor under the mouse, matched to Electron's idea of that monitor.
-  let mon: [number, number, number, number] | null = null;
-  try {
-    const r = await shot({});
-    mon = r.bounds;
-    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const k = d.scaleFactor;
-    const o = process.platform === 'win32' ? screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }) : { x: d.bounds.x, y: d.bounds.y };
-    const same = Math.abs(r.bounds[2] - Math.round(d.bounds.width * k)) <= 2 && Math.abs(r.bounds[3] - Math.round(d.bounds.height * k)) <= 2;
-    const all = screen.getAllDisplays().map((x) => `${Math.round(x.bounds.width * x.scaleFactor)}×${Math.round(x.bounds.height * x.scaleFactor)} @${Math.round(x.scaleFactor * 100)}%`).join(', ');
-    out.push(item('Screenshot (monitor with the mouse)', same,
-      `Helper sees the mouse at ${r.cursor[0]},${r.cursor[1]} on a ${r.bounds[2]}×${r.bounds[3]} monitor at ${r.bounds[0]},${r.bounds[1]}. ` +
-      `Ava's windows think it's the ${Math.round(d.bounds.width * k)}×${Math.round(d.bounds.height * k)} monitor at ${o.x},${o.y} (${Math.round(k * 100)}%). Monitors: ${all}.` +
-      (same ? '' : ' These disagree: send this line to Claude.')));
-    fs.promises.unlink(r.file).catch(() => {});
-  } catch (e) { out.push(item('Screenshot', false, e instanceof Error ? e.message : String(e))); }
+  const mon = ((): [number, number, number, number] | null => { const c = cursorPhysical(); const m = c ? monitorAt(c) : null; return m ? [m.x, m.y, m.w, m.h] : null; })();
 
   // Mouse: put it at the middle of this monitor; Windows and Electron must both agree where it is.
   if (mon) {

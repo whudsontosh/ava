@@ -427,6 +427,29 @@ namespace AvaHands
             catch (Exception e) { return O("recognizers", 0, "error", e.Message); }
         }
 
+        /// <summary>Windows' built-in speech recognition on a recorded WAV ("hold Ctrl+Alt to talk").</summary>
+        static object Transcribe(string file)
+        {
+            var all = System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers();
+            if (all.Count == 0) throw new Fail("NO_RECOGNIZER");
+            string ui = CultureInfo.CurrentUICulture.Name;
+            var info = all.FirstOrDefault(r => r.Culture.Name == ui) ?? all.FirstOrDefault(r => r.Culture.Name.StartsWith("en-")) ?? all[0];
+            var words = new List<string>();
+            using (var eng = new System.Speech.Recognition.SpeechRecognitionEngine(info))
+            {
+                eng.LoadGrammar(new System.Speech.Recognition.DictationGrammar());
+                eng.SetInputToWaveFile(file);
+                while (true)
+                {
+                    System.Speech.Recognition.RecognitionResult res;
+                    try { res = eng.Recognize(); } catch { break; }
+                    if (res == null) break;
+                    if (!string.IsNullOrEmpty(res.Text)) words.Add(res.Text);
+                }
+            }
+            return string.Join(" ", words.ToArray());
+        }
+
         static object Handle(Req req)
         {
             GLNative.DpiAware();
@@ -454,6 +477,7 @@ namespace AvaHands
                         return O("got", got, "was", was);
                     }
                 case "speechcheck": return SpeechCheck();
+                case "transcribe": return Transcribe(req.Str("file"));
                 default: throw new Fail("Unknown command " + req.Str("cmd"));
             }
         }

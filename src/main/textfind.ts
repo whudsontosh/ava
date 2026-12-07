@@ -75,3 +75,17 @@ export function describeText(ocr: OcrResult, max = 200): string {
   if (!ocr.lines.length) return '(no readable text)';
   return ocr.lines.slice(0, max).map((l, i) => `T${i + 1} "${l.text}" @${l.rect[0]},${l.rect[1]}`).join('\n') + (ocr.lines.length > max ? `\n… ${ocr.lines.length - max} more lines` : '');
 }
+
+/** OCR words from an enlarged picture (scale k) of a screen area at ox, oy → lines in real screen pixels. */
+export function mapOcrLines(raw: { text: string; words: { t: string; r: Rect }[] }[], ox: number, oy: number, k: number): OcrLine[] {
+  const out: OcrLine[] = [];
+  for (const ln of raw) {
+    const words: OcrWord[] = (ln.words ?? []).map((w) => ({
+      t: w.t,
+      r: [Math.round(ox + w.r[0] / k), Math.round(oy + w.r[1] / k), Math.max(1, Math.round(w.r[2] / k)), Math.max(1, Math.round(w.r[3] / k))] as Rect,
+    }));
+    if (!words.length) continue;
+    out.push({ text: ln.text, rect: union(words.map((w) => w.r)), words });
+  }
+  return out;
+}

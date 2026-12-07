@@ -179,7 +179,9 @@ src/main/main.ts        tray button, panel window, shortcuts, IPC
 src/main/overlay.ts     cursor overlay: prompt, area select, voice, screenshots, reminders, the Claude conversation
 src/main/tools.ts       remember / forget / set_reminder / schedule_task / skills / point_at (+ walkthroughs) / open
 src/main/control.ts     using apps: windows / look / read_window / act, per-app permission, Esc to stop
-src/main/hands.ts       drives assets/hands.ps1, the Windows UI Automation + SendInput helper (PowerShell)
+src/main/hands.ts       drives ava-hands.exe (UI Automation + SendInput) and ava-ocr.exe (text recognition)
+src/main/capture.ts     screenshots via Windows' own functions (the monitor under the mouse)
+native/                 C# source of the helpers; native/build.ps1 compiles them on GitHub's Windows runners
 src/main/companion.ts   the animated companion window
 src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
 src/main/calendar.ts    schedule: iCal links (ical.js, repeats + time zones), reminders, events Claude passes in

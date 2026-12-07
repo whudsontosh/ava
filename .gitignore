@@ -3,3 +3,7 @@ dist/
 release/
 build/update-token
 *.log
+
+# Built in CI from native/ (see native/build.ps1)
+assets/ava-hands.exe
+assets/ava-ocr.exe

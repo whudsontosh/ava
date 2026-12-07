@@ -37,9 +37,9 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 
 | What | Where in Roamies | Ava |
 |---|---|---|
-| Seeing windows, reading controls, clicking/typing/scrolling in apps | `hands-win/src/` (`uia.rs`, `act.rs`, `win.rs`, `capture.rs`) | `assets/hands.ps1` (UI Automation + SendInput in PowerShell), `src/main/hands.ts`, `src/main/control.ts` |
-| Apps it never touches (`HANDS_OFF`), no typing into password fields | `hands-win/src/logic.rs`, `act.rs` | `$HANDS_OFF`, `IsPassword` checks in `hands.ps1` |
-| Borrowing and returning the cursor | `act.rs` ("borrow"/"return") | cursor restored after each click/scroll in `hands.ps1` |
+| Seeing windows, reading controls, clicking/typing/scrolling in apps | `hands-win/src/` (`uia.rs`, `act.rs`, `win.rs`, `capture.rs`) | `native/Hands.cs` → `ava-hands.exe` (UI Automation + SendInput, compiled in CI), `src/main/hands.ts`, `src/main/control.ts` |
+| Apps it never touches (`HANDS_OFF`), no typing into password fields | `hands-win/src/logic.rs`, `act.rs` | `HANDS_OFF`, `IsPassword` checks in `native/Hands.cs` |
+| Borrowing and returning the cursor | `act.rs` ("borrow"/"return") | cursor restored after each click/scroll in `native/Hands.cs` |
 | Walkthroughs that wait for your click | `INK_WAIT` in `src-tauri/src/main.rs` | `point_at` with `wait_for_click`, `waitForClick()` in `src/main/overlay.ts` |
 | Animated companion characters | `roamies/jarvis.js`, `roamies/12-sidekick.js` | `src/main/companion.ts`, `src/renderer/companion.ts` (an original wisp) |
 | MCP connections, import from Claude Desktop | `sidecar/mcp.mjs` | `src/main/mcp.ts`, `canUseTool` in `agent.ts` |
@@ -58,9 +58,9 @@ Not in Roamies; made for one user's needs.
 | Schedule display: a pinned, centred table with day navigation | `show_schedule` in `src/main/overlay.ts`, `src/main/calendar.ts`, `R.schedule` in `visuals2d.ts` |
 | Calendar source: Google Calendar via the claude.ai connector (Claude Code loads it); iCal links as a backup | read-only calendar tools auto-allowed in `allowMcp`; `ical.js` for links |
 | Saved, editable mind maps with live Claude edits | `mind_map` tool, `src/main/mindmaps.ts`, `src/main/mindmapWindow.ts`, `src/renderer/mindmap.ts` |
-| Screen text (OCR) to read and click by visible words (0.7) | `ocr` in `assets/hands.ps1` (Windows.Media.Ocr), `src/main/textfind.ts`, `at_text` in `act`, `{text}` marks |
+| Screen text (OCR) to read and click by visible words (0.7) | `native/Ocr.cs` → `ava-ocr.exe` (Windows.Media.Ocr) on pixels captured by `src/main/capture.ts`, `src/main/textfind.ts`, `at_text` in `act`, `{text}` marks |
 | Clipboard actions, quick notes, briefing, heads-ups, email triage, workflows, shortcuts, self-test (0.7) | `overlay.ts`, `notes.ts`, `routine.ts`, `permissions.ts`, `workflows.ts`, `selftest.ts` |
-| Screenshots by real screen position on Windows (multi-monitor fix, 0.7) | `shot` in `assets/hands.ps1`, `grab()` in `overlay.ts` |
+| Screenshots by real screen position on Windows (multi-monitor fix, 0.7) | `src/main/capture.ts` (user32/gdi32 via koffi), `grab()` in `overlay.ts` |
 
 ## Reference: area capture on Windows
 

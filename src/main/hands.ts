@@ -1,10 +1,14 @@
-// Drives assets/hands.ps1, the Windows UI Automation helper, like Roamies drives its hands-win helper: one
-// long-lived PowerShell process, one JSON request per line, one JSON reply per line. It starts on first use and
-// restarts if it dies. Windows only.
-import { app } from 'electron';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+// Drives ava-hands.exe, the compiled Windows helper (UI Automation + SendInput; source in native/), like Roamies
+// drives its hands-win helper: one long-lived process, one JSON request per line, one JSON reply per line. It starts
+// on first use and restarts if it dies. Text on screen is read by ava-ocr.exe on a picture Ava captures itself.
+// Windows only. (Until 0.8 this was a PowerShell script, which Windows Security flagged and blocked.)
+import { app, nativeImage } from 'electron';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { log } from './log';
+import { captureRect, mouseMonitor } from './capture';
+import { mapOcrLines, type OcrResult } from './textfind';
 
 export interface WinInfo { hwnd: number; title: string; app: string; rect: [number, number, number, number] | null; front?: boolean; here?: boolean; offLimits?: string | null }
 export interface Control { id: number; role: string; name: string; rect: [number, number, number, number]; value?: string; disabled?: boolean; focused?: boolean; password?: boolean; checked?: boolean }
@@ -22,27 +26,82 @@ export type Step =
   | { do: 'scroll'; dir: 'up' | 'down' | 'left' | 'right'; amount?: number; id?: number; x?: number; y?: number }
   | { do: 'wait'; ms: number };
 
-/** Text on screen via Windows OCR: a window (brought to front), '@screen' (the monitor under the mouse), or a rect. */
 let captureGuard: (() => Promise<() => void>) | null = null;
 /** Ava's overlay hides itself while the screen is read, so its own cards and rings aren't read as text. */
 export const setCaptureGuard = (fn: () => Promise<() => void>) => { captureGuard = fn; };
-export async function readText(target: { window?: string | number; rect?: [number, number, number, number] }) {
+
+/** Text on screen: a window (brought to the front first), '@screen' (the monitor under the mouse), or a rect (real pixels). */
+export async function readText(target: { window?: string | number; rect?: [number, number, number, number] }): Promise<OcrResult> {
+  let rect: [number, number, number, number];
+  let win: WinInfo | undefined;
+  if (target.rect) {
+    rect = target.rect;
+    const at = await windowAt(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+    if (at.offLimits) throw new Error(`That area is in ${at.offLimits}, which Ava doesn't read.`);
+  } else if (target.window === '@screen') {
+    const m = mouseMonitor();
+    if (!m) throw new Error("Couldn't find the screen under the mouse.");
+    rect = [m.x, m.y, m.w, m.h];
+  } else {
+    const t = target.window ?? 'front';
+    win = await whois(t);
+    if (win.offLimits) throw new Error(`Ava doesn't read or control ${win.offLimits}.`);
+    await runStep(win.hwnd, { do: 'focus' });
+    await new Promise((r) => setTimeout(r, 150));
+    win = await whois(win.hwnd);
+    if (!win.rect) throw new Error('That window is not on screen.');
+    rect = win.rect;
+  }
   const restore = captureGuard ? await captureGuard() : null;
-  try { return await call<import('./textfind').OcrResult>('ocr', target, 45_000); } finally { restore?.(); }
+  let cap: ReturnType<typeof captureRect>;
+  try { cap = captureRect({ x: rect[0], y: rect[1], w: rect[2], h: rect[3] }); } finally { restore?.(); }
+  if (!cap) throw new Error("Couldn't capture that part of the screen.");
+  const r = await ocrBitmap(cap, rect[0], rect[1]);
+  return { ...r, window: win };
 }
-export const ocrCheck = () => call<{ ok: boolean; language: string; error: string }>('ocrcheck', {}, 30_000);
-/** A screenshot of the monitor containing a point (real pixels), JPEG base64, sized for Claude unless full. */
-export const shot = (opts: { at?: [number, number]; full?: boolean }) =>
-  call<{ file: string; bounds: [number, number, number, number]; imgW: number; imgH: number; cursor: [number, number]; byMouse: boolean }>('shot', opts, 20_000);
+
+/** Windows' text recognition on captured pixels; word rectangles come back in real screen pixels. */
+async function ocrBitmap(cap: { width: number; height: number; bgra: Buffer }, ox: number, oy: number): Promise<OcrResult> {
+  // Small UI text reads better enlarged (the engine takes up to maxDim pixels a side; 10000 on current Windows).
+  const k = Math.min(2, (ocrMaxDim || 10000) / Math.max(cap.width, cap.height));
+  let img = nativeImage.createFromBitmap(cap.bgra, { width: cap.width, height: cap.height, scaleFactor: 1 });
+  if (Math.abs(k - 1) > 0.01) img = img.resize({ width: Math.max(1, Math.round(cap.width * k)), height: Math.max(1, Math.round(cap.height * k)), quality: 'best' });
+  const file = path.join(app.getPath('temp'), `ava-ocr-${process.pid}-${Date.now()}.png`);
+  await fs.promises.writeFile(file, img.toPNG());
+  try {
+    const out = await runOcr([file]);
+    if (!out.ok) throw new Error(out.error || 'Text recognition failed.');
+    if (out.maxDim) ocrMaxDim = out.maxDim;
+    return { area: [ox, oy, cap.width, cap.height], language: out.language, lines: mapOcrLines(out.lines ?? [], ox, oy, k) };
+  } finally { fs.promises.unlink(file).catch(() => {}); }
+}
+
+let ocrMaxDim = 0;
+interface OcrOut { ok: boolean; error?: string; language?: string; maxDim?: number; lines?: { text: string; words: { t: string; r: [number, number, number, number] }[] }[] }
+function runOcr(args: string[]): Promise<OcrOut> {
+  return new Promise((resolve) => {
+    execFile(helperPath('ava-ocr.exe'), args, { timeout: 30_000, windowsHide: true, maxBuffer: 8 << 20, encoding: 'utf8' }, (e, so, se) => {
+      try { resolve(JSON.parse(String(so).trim()) as OcrOut); }
+      catch {
+        const missing = e && (e as NodeJS.ErrnoException).code === 'ENOENT';
+        resolve({ ok: false, error: missing ? "Ava's text-reading helper is missing (an antivirus may have removed it); reinstall Ava." : `Text recognition didn't run: ${String(se || (e && e.message) || '').trim().slice(0, 200)}` });
+      }
+    });
+  });
+}
+export const ocrCheck = async () => { const r = await runOcr(['--check']); return { ok: r.ok, language: r.language ?? '', error: r.error ?? '' }; };
+
 export const cursorTest = (x: number, y: number) => call<{ got: [number, number]; was: [number, number] }>('cursortest', { x: Math.round(x), y: Math.round(y) });
 export const speechCheck = () => call<{ recognizers: number; error: string }>('speechcheck', {}, 30_000);
-export const screenInfo = () => call<{ awareness: number; virtual: number[]; cursor: number[] }>('screen');
+export const transcribeFile = (file: string) => call<string>('transcribe', { file }, 60_000);
+export const screenInfo = () => call<{ awareness: number; virtual: number[]; cursor: number[]; monitor?: number[] }>('screen');
 
 /** The window at a screen point (physical pixels), for screen-wide mouse steps. */
 export const windowAt = (x: number, y: number) => call<WinInfo>('at', { x: Math.round(x), y: Math.round(y) });
 
 const ROOT = path.join(__dirname, '..', '..');
-const script = () => path.join(ROOT, 'assets', 'hands.ps1').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+/** A helper program in assets/ (unpacked from the app archive, since programs can't run from inside it). */
+export const helperPath = (name: string) => path.join(ROOT, 'assets', name).replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 
 let proc: ChildProcessWithoutNullStreams | null = null;
 let ready: Promise<void> | null = null;
@@ -54,7 +113,7 @@ export const handsAvailable = () => process.platform === 'win32';
 function start(): Promise<void> {
   if (ready) return ready;
   ready = new Promise<void>((resolve, reject) => {
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script()], { windowsHide: true });
+    const p = spawn(helperPath('ava-hands.exe'), [], { windowsHide: true });
     proc = p;
     let buf = '';
     let started = false;
@@ -87,6 +146,15 @@ function start(): Promise<void> {
     let err = '';
     p.stderr.setEncoding('utf8');
     p.stderr.on('data', (d: string) => { err = (err + d).slice(-2000); });
+    p.on('error', (e: NodeJS.ErrnoException) => {
+      // The program is missing (an antivirus may have quarantined it) or Windows wouldn't start it.
+      log('helper could not start:', e.code ?? '', e.message);
+      proc = null; ready = null;
+      if (!started) {
+        clearTimeout(boot);
+        reject(new Error(e.code === 'ENOENT' ? "Ava's Windows helper (ava-hands.exe) is missing: an antivirus may have removed it. Reinstall Ava, or restore it in Windows Security → Protection history." : `Ava's Windows helper didn't start: ${e.message}`));
+      }
+    });
     p.on('exit', () => {
       proc = null;
       ready = null;

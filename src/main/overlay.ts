@@ -16,7 +16,7 @@ import { sdkServers } from './mcp';
 import { getSettings, updateSettings } from './settings';
 import { hideCompanionBriefly, setCompanion } from './companion';
 import { controlRect, forgetControls, locateText, makeControlTools } from './control';
-import { handsAvailable, setCaptureGuard, shot as handsShot, warmHands } from './hands';
+import { handsAvailable, setCaptureGuard, warmHands } from './hands';
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
 import { saveNote } from './notes';
@@ -481,24 +481,7 @@ async function grab(display: Display, edge: number, byMouse = false): Promise<Na
       log('screenshot: Windows capture returned nothing', mon);
     } catch (e) { log('screenshot: Windows capture failed:', e); }
   }
-  // 2. The helper (if antivirus lets it run).
-  if (handsAvailable()) {
-    try {
-      const pb = physicalBounds(display);
-      const r = await handsShot(byMouse ? { full: edge === 0 } : { at: [Math.round(pb.x + pb.w / 2), Math.round(pb.y + pb.h / 2)], full: edge === 0 });
-      const buf = await fs.promises.readFile(r.file);
-      fs.promises.unlink(r.file).catch(() => {});
-      const img = nativeImage.createFromBuffer(buf);
-      if (!img.isEmpty()) {
-        grabbedBounds.set(display.id, { x: r.bounds[0], y: r.bounds[1], w: r.bounds[2], h: r.bounds[3] });
-        const expectW = Math.round(display.bounds.width * display.scaleFactor);
-        lastShotHow = `helper, ${r.byMouse ? 'monitor under the mouse' : 'by position'}: ${r.bounds[2]}x${r.bounds[3]} at ${r.bounds[0]},${r.bounds[1]}`;
-        if (Math.abs(expectW - r.bounds[2]) > 2) log('screenshot: helper monitor', r.bounds, 'differs from Electron display', display.id, display.bounds, display.scaleFactor);
-        return img;
-      }
-      log('screenshot: helper returned an empty image');
-    } catch (e) { log('screenshot: helper failed, falling back to Electron:', e); }
-  }
+  // 2. Electron's own capture.
   try {
     const pw = display.size.width * display.scaleFactor, ph = display.size.height * display.scaleFactor;
     const k = edge ? fitScale(pw, ph, edge) : 1;

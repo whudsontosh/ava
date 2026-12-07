@@ -68,6 +68,18 @@ jobs:
         if: steps.plan.outputs.mode != 'skip'
         run: npm test
 
+      - name: Build the Windows helpers (ava-hands.exe, ava-ocr.exe)
+        if: steps.plan.outputs.mode != 'skip'
+        shell: pwsh
+        run: ./native/build.ps1 -Out assets
+
+      - name: Smoke-test the helpers
+        if: steps.plan.outputs.mode != 'skip'
+        shell: pwsh
+        run: |
+          ./native/smoke.ps1 -Dir assets
+          ./native/smoke-ocr.ps1 -Dir assets
+
       - name: Add the update token
         if: steps.plan.outputs.mode != 'skip'
         shell: bash

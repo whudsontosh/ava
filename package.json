@@ -33,7 +33,8 @@
       "node_modules/koffi/**",
       "node_modules/@koromix/**",
       "node_modules/@anthropic-ai/claude-agent-sdk-*/**",
-      "assets/hands.ps1"
+      "assets/ava-hands.exe",
+      "assets/ava-ocr.exe"
     ],
     "extraResources": [
       {
