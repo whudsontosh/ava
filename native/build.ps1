@@ -25,9 +25,9 @@ Write-Host "csc: $csc"; Write-Host "refs: $ref"; Write-Host "winmd: $($winmd.Ful
 
 function Compile([string]$name, [string[]]$refs, [string[]]$sources) {
   $out = Join-Path (Join-Path $root $Out) $name
-  $args = @('/nologo', '/noconfig', '/nostdlib+', '/target:exe', '/platform:x64', '/optimize+', '/warn:0', "/out:$out") +
+  $cargs = @('/nologo', '/noconfig', '/nostdlib+', '/target:exe', '/platform:x64', '/optimize+', '/warn:0', "/out:$out") +
           ($refs | ForEach-Object { "/r:$_" }) + ($sources | ForEach-Object { Join-Path $root "native\$_" })
-  $text = & $csc @args 2>&1 | Out-String
+  $text = & $csc @cargs 2>&1 | Out-String
   if ($LASTEXITCODE -ne 0) {
     foreach ($l in ($text -split "`r?`n")) { if ($l -match 'error') { Write-Host "::error title=$name::$l" } }
     throw "$name didn't compile"
