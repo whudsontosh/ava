@@ -1,0 +1,20 @@
+# Builds and smoke-tests the Windows helpers (ava-hands.exe, ava-ocr.exe) on a test branch, without releasing.
+name: Helper test
+on:
+  push:
+    branches: ['helper-test']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: pwsh
+        run: ./native/build.ps1 -Out build-helper
+      - name: Smoke test
+        shell: pwsh
+        run: ./native/smoke.ps1 -Dir build-helper
