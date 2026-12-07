@@ -128,7 +128,7 @@ Windows and publishes it, and installed copies pick it up on their next check. U
 **One-time setup:** because the repo is private, the app needs a read-only token to see its releases.
 
 1. GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token.
-2. Repository access: **Only select repositories → ghostline**. Permissions: **Contents → Read-only**. Nothing else.
+2. Repository access: **Only select repositories → ava**. Permissions: **Contents → Read-only**. Nothing else.
 3. In the repo: Settings → Secrets and variables → Actions → **New repository secret**, name `UPDATE_TOKEN`,
    paste the token.
 
@@ -140,8 +140,8 @@ update themselves.
 You need **Node.js 22+** (https://nodejs.org).
 
 ```powershell
-git clone https://github.com/whudsontosh/ghostline.git
-cd ghostline
+git clone https://github.com/whudsontosh/ava.git
+cd ava
 npm install
 npm start
 ```
