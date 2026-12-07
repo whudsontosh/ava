@@ -39,4 +39,10 @@ $base = @("$ref\mscorlib.dll", "$ref\System.dll", "$ref\System.Core.dll")
 Compile 'ava-hands.exe' ($base + @("$ref\UIAutomationClient.dll", "$ref\UIAutomationTypes.dll", "$ref\WindowsBase.dll", "$ref\System.Speech.dll")) @('Json.cs', 'Native.cs', 'Hands.cs')
 $facades = @('System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.ObjectModel.dll', 'System.Collections.dll') |
   ForEach-Object { Join-Path "$ref\Facades" $_ } | Where-Object { Test-Path $_ }
-Compile 'ava-ocr.exe' ($base + @("$ref\System.Runtime.WindowsRuntime.dll", $winmd.FullName) + $facades) @('Json.cs', 'Ocr.cs')
+# The Windows Runtime bridge (AsTask) lives in different places depending on the .NET version installed.
+$wrt = @("$ref\System.Runtime.WindowsRuntime.dll", "$ref\Facades\System.Runtime.WindowsRuntime.dll") +
+  (Get-ChildItem $refRoot -Recurse -Filter System.Runtime.WindowsRuntime.dll -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName) +
+  @("$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $wrt) { throw 'System.Runtime.WindowsRuntime.dll not found' }
+Write-Host "winrt bridge: $wrt"
+Compile 'ava-ocr.exe' ($base + @($wrt, $winmd.FullName) + $facades) @('Json.cs', 'Ocr.cs')
