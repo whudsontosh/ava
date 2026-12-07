@@ -42,11 +42,11 @@ assert.match(classify(path.join(dir, 'run.bat')), /only opens programs by name/,
 assert.match(classify(path.join(dir, 'missing.txt')), /no file or folder/);
 
 const tray = require('../dist/main/wintray.js');
-const out = 'HKEY_CURRENT_USER\\Control Panel\\NotifyIconSettings\\123\n    ExecutablePath    REG_SZ    {5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}\\Programs\\Ghostline\\Ghostline.exe\n\nHKEY_CURRENT_USER\\Control Panel\\NotifyIconSettings\\456\n    ExecutablePath    REG_SZ    C:\\Windows\\explorer.exe\n';
+const out = 'HKEY_CURRENT_USER\\Control Panel\\NotifyIconSettings\\123\n    ExecutablePath    REG_SZ    {5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}\\Programs\\Ava\\Ava.exe\n\nHKEY_CURRENT_USER\\Control Panel\\NotifyIconSettings\\456\n    ExecutablePath    REG_SZ    C:\\Windows\\explorer.exe\n';
 const entries = tray.parseEntries(out);
 assert.equal(entries.length, 2);
-assert.equal(tray.matches(entries[0].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ghostline\\Ghostline.exe'), true, 'known-folder form matches');
-assert.equal(tray.matches(entries[1].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ghostline\\Ghostline.exe'), false);
+assert.equal(tray.matches(entries[0].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ava\\Ava.exe'), true, 'known-folder form matches');
+assert.equal(tray.matches(entries[1].exe, 'C:\\Users\\me\\AppData\\Local\\Programs\\Ava\\Ava.exe'), false);
 console.log('tools tests passed');
 
 // Mouse steps: screenshot coordinates → screen pixels for x/y, to_x/to_y and path; every touched point listed.

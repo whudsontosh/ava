@@ -1,4 +1,4 @@
-/* Ghostline theme: every colour, font and effect lives here; app.css only uses the role variables below.
+/* Ava theme: every colour, font and effect lives here; app.css only uses the role variables below.
    Direction: Blade Runner-style neo-noir. Amber haze rising from below, cold teal from above, rain, smoke and film
    grain; thin, widely spaced lettering; warm CRT readouts; neon that flickers instead of glitching.
    (Original styling inspired by the films' mood. No logos, fonts or assets from them.) */
@@ -110,7 +110,7 @@
 .cut    { clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 .cut-sm { clip-path: polygon(var(--cut-sm) 0, 100% 0, 100% calc(100% - var(--cut-sm)), calc(100% - var(--cut-sm)) 100%, 0 100%, 0 var(--cut-sm)); }
 
-/* Neon flicker: a tube that can't quite hold its charge. Used on the title while Ghostline is thinking. */
+/* Neon flicker: a tube that can't quite hold its charge. Used on the title while Ava is thinking. */
 .flicker.on { animation: flicker 2.4s linear infinite; }
 @keyframes flicker {
   0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; text-shadow: inherit; }

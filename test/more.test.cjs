@@ -31,7 +31,7 @@ fs.mkdirSync(path.join(process.env.APPDATA, 'Claude'), { recursive: true });
 fs.writeFileSync(path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'), JSON.stringify({ mcpServers: {
   files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'C:\\\\notes'] },
   remote: { type: 'http', url: 'https://example.com/mcp' },
-  'bad name!': { command: 'x' }, ghostline: { command: 'x' }, empty: {}, evil: { type: 'http', url: 'file:///C:/x' },
+  'bad name!': { command: 'x' }, ava: { command: 'x' }, empty: {}, evil: { type: 'http', url: 'file:///C:/x' },
 } }));
 const mcp = require('../dist/main/mcp.js');
 assert.deepEqual(mcp.listServers(), []);

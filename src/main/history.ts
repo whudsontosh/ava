@@ -1,4 +1,4 @@
-// The last 100 questions and answers, kept in %APPDATA%\Ghostline\history.json on this PC, for the panel's History
+// The last 100 questions and answers, kept in %APPDATA%\Ava\history.json on this PC, for the panel's History
 // tab (so an answer isn't lost once its card is cleared).
 import { app } from 'electron';
 import fs from 'node:fs';

@@ -1,7 +1,8 @@
-# Ghostline
+# Ava
 
 A Windows desktop AI companion powered by Claude, inspired by [Roamies](https://github.com/KenKaiii/Roamies)
-and written fresh, Windows only.
+and written fresh, Windows only. Named after the AI in *Ex Machina*; formerly called Ghostline (0.6.0 renamed it and
+moves your data from `%APPDATA%\Ghostline` to `%APPDATA%\Ava` on first start, leaving the old folder as a backup).
 
 It lives as a small button in the tray next to the clock. Everything else happens at your cursor:
 
@@ -10,7 +11,7 @@ It lives as a small button in the tray next to the clock. Everything else happen
 | **Tap Ctrl+Shift** (press both, let go) | Ask anything: a prompt opens at your mouse |
 | **Ctrl+Shift+A** | Ask about an area: the screen freezes, drag over what you mean |
 | **Hold Ctrl+Alt**, speak, let go | Talk instead of typing |
-| **Tab** in the prompt | Let Ghostline see your screen (it can then ring things on it) |
+| **Tab** in the prompt | Let Ava see your screen (it can then ring things on it) |
 | **Ctrl+Alt+S** | Hide / show the cards |
 | **Esc** | Stop the answer (or the voice), then clear |
 | Click the tray button / **Ctrl+Alt+Space** | The panel: sign-in, memory, settings |
@@ -39,21 +40,21 @@ Made for you specifically:
 
 - **Your schedule, on its own display.** Ask "what's my week look like?", "my schedule for the 10th to the 20th",
   or click *My schedule* in the panel. Claude reads your Google Calendar through the connection on your Claude
-  account (reading never asks; adding or changing events still does), adds Ghostline's reminders and tasks, and
+  account (reading never asks; adding or changing events still does), adds Ava's reminders and tasks, and
   shows a big table: date, time, event, place. Today is highlighted, overlaps are flagged, and ◂ TODAY ▸ moves
   through the days. Other calendars (Outlook, iCloud, shared ones) can be added by their private iCal link in
   Settings → Calendars, stored encrypted.
 - **Mind maps you keep.** "Make a mind map of my business plan I can add to" opens it in the **Mind Maps** window
   (also in the panel and the tray menu). Edit it yourself: Tab adds a child, Enter a sibling, F2 or double-click
   renames, Delete removes, Space folds, drag a node onto another to move it, colours and notes per idea, Ctrl+Z
-  undo. Everything autosaves. Ask Ghostline to "add marketing ideas to my business plan map" or hit
+  undo. Everything autosaves. Ask Ava to "add marketing ideas to my business plan map" or hit
   *Expand with Claude* on a node, and the window updates live.
 
 ## Install
 
-1. Open the repo's **Releases** page on GitHub and download the newest `Ghostline-Setup-x.y.z.exe`.
+1. Open the repo's **Releases** page on GitHub and download the newest `Ava-Setup-x.y.z.exe`.
 2. Run it. Windows SmartScreen may say it "protected your PC" because the installer isn't code-signed:
-   click **More info → Run anyway**. It installs for your user only (no admin prompt) and starts Ghostline.
+   click **More info → Run anyway**. It installs for your user only (no admin prompt) and starts Ava.
 3. In the panel that opens, click **SIGN IN WITH CLAUDE**. A Claude Code window opens along with your browser;
    finish signing in there with your Claude account. That's it.
 
@@ -61,9 +62,9 @@ Prefer pay-as-you-go? Click **Use an Anthropic API key instead** and paste a key
 
 ### Signing in
 
-Ghostline answers through Anthropic's official **Claude Agent SDK**, which runs **Claude Code** (bundled inside the
+Ava answers through Anthropic's official **Claude Agent SDK**, which runs **Claude Code** (bundled inside the
 app). "Sign in with Claude" runs Claude Code's own sign-in (`claude auth login`), so your password and tokens go
-only to Anthropic and Claude Code. Ghostline never sees or stores them. Claude Code keeps the sign-in in
+only to Anthropic and Claude Code. Ava never sees or stores them. Claude Code keeps the sign-in in
 `%USERPROFILE%\.claude`, so if you already use Claude Code you're signed in already.
 
 Why not a built-in "Sign in with Claude" page like Roamies? Anthropic's terms don't allow third-party apps to offer
@@ -73,16 +74,16 @@ sign-in keeps everything inside Anthropic's flow. Usage counts against your Clau
 ### Speed
 
 Settings → **Speed** picks the model: **Fast** (Claude Haiku 5.5, the default), **Balanced** (Sonnet 5.5) or
-**Best** (Opus 5.5). Ghostline keeps one Claude Code session running so follow-ups start instantly, starts it
+**Best** (Opus 5.5). Ava keeps one Claude Code session running so follow-ups start instantly, starts it
 when the app launches, asks for low effort (quick answers), and skips Claude Code's extra session-title request.
 The first question after a cold start can still take a few seconds while Windows scans the bundled Claude Code.
 
 ### Voice
 
-Hold **Ctrl+Alt** to talk: Ghostline records while you hold the keys, then turns speech into text with the speech
+Hold **Ctrl+Alt** to talk: Ava records while you hold the keys, then turns speech into text with the speech
 recognition **built into Windows** (offline, nothing to download, best with clear speech). If Windows has no speech
 recognizer installed, add one under Settings → Time & language → Speech. "Read answers aloud" uses the voices
-installed on your PC; pick one in Ghostline's Settings.
+installed on your PC; pick one in Ava's Settings.
 
 ## Updates
 
@@ -147,7 +148,7 @@ your question ─▶ agent.ts ─▶ Agent SDK ─▶ Claude Code ─▶ Claude
 - **Windows focus rules:** an app normally can't take keyboard focus from a background key poll. `win32.ts` uses
   the same workaround as Roamies (attach to the foreground window's input, then a synthetic Alt tap if needed).
 - **Key reading** uses [koffi](https://koffi.dev), a prebuilt FFI, so `npm install` needs no C++ build tools.
-  If it can't load, Ghostline falls back to **Ctrl+Shift+Space**.
+  If it can't load, Ava falls back to **Ctrl+Shift+Space**.
 
 ## Where things live
 
@@ -188,7 +189,7 @@ ui/overlay.css, panel.css  layouts
 docs/ROAMIES-GUIDE.md   where Roamies solves each feature on Windows
 ```
 
-Your data is in `%APPDATA%\Ghostline\` (`settings.json`, `secrets.json`, `calendars.json`, `mindmaps\`). Claude Code's sign-in is in `%USERPROFILE%\.claude`.
+Your data is in `%APPDATA%\Ava\` (`settings.json`, `secrets.json`, `calendars.json`, `mindmaps\`). Claude Code's sign-in is in `%USERPROFILE%\.claude`.
 **Use a specific model:** set `"modelOverride": "claude-opus-5-5"` (or any model id) in `settings.json` there and restart.
 
 ## Design direction
@@ -215,12 +216,12 @@ should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `-
 
 - Using apps is off until you switch it on, asks before each app (per conversation), shows a "USING …" banner while
   it works, and stops on Esc. The helper refuses terminals, Registry Editor, Task Manager, Settings, credential and
-  UAC prompts, password managers, Windows Search and Ghostline itself, never types into password fields, and won't
+  UAC prompts, password managers, Windows Search and Ava itself, never types into password fields, and won't
   press Win+R, Win+X or Ctrl+Alt+Del. Claude is told to ask you before anything that sends, buys, posts or deletes.
-- MCP servers you connect run through Claude Code; Ghostline asks before Claude first uses each one in a conversation.
+- MCP servers you connect run through Claude Code; Ava asks before Claude first uses each one in a conversation.
 - Opening apps, sites and files is off until you switch it on, then asks every time. Only plain web links, existing
   files and folders, and app names are accepted; programs and scripts are never run by path.
-- Memory stays in `%APPDATA%\Ghostline\memory.json` on this PC; forget anything from the Memory tab.
+- Memory stays in `%APPDATA%\Ava\memory.json` on this PC; forget anything from the Memory tab.
 - Voice is transcribed locally by Windows; the recording is deleted straight after.
 - Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
 - Pages run sandboxed with `contextIsolation` and a strict Content-Security-Policy; no remote code, styles or fonts.

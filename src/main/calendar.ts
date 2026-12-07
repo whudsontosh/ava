@@ -1,5 +1,5 @@
 // Your schedule: events from calendars you connect by their private iCal link (Google Calendar, Outlook, iCloud
-// all offer one), plus Ghostline's own reminders and scheduled tasks. Read with ical.js (Mozilla's calendar library),
+// all offer one), plus Ava's own reminders and scheduled tasks. Read with ical.js (Mozilla's calendar library),
 // which handles time zones and repeating events with their exceptions.
 //
 // The links are secret (anyone with one can read that calendar), so they're encrypted like the API key
@@ -138,7 +138,7 @@ export async function getSchedule(fromS: string, toS: string, extra: ScheduleEve
   }));
   for (const r of listMemory().reminders) {
     const t = new Date(r.due);
-    if (t >= from && t <= toEnd) events.push({ title: r.text, start: t.toISOString(), end: new Date(t.getTime() + 15 * 60_000).toISOString(), allDay: false, calendar: r.task ? 'Ghostline task' : 'Ghostline reminder', color: 'amber' });
+    if (t >= from && t <= toEnd) events.push({ title: r.text, start: t.toISOString(), end: new Date(t.getTime() + 15 * 60_000).toISOString(), allDay: false, calendar: r.task ? 'Ava task' : 'Ava reminder', color: 'amber' });
   }
   for (const e of extra) {
     const s = new Date(e.start), en = new Date(e.end || e.start);

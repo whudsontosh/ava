@@ -1,7 +1,7 @@
 // Claude Code, the official Anthropic agent that the Agent SDK runs, bundled with the SDK as a native binary.
-// Ghostline uses it two ways:
+// Ava uses it two ways:
 //   1. Sign-in: "Sign in with Claude" runs Claude Code's OWN login (`claude auth login`) in its own window. That's
-//      Anthropic's sign-in flow from start to finish; Ghostline never sees, stores or handles your Claude
+//      Anthropic's sign-in flow from start to finish; Ava never sees, stores or handles your Claude
 //      credentials. Claude Code keeps them in %USERPROFILE%\.claude, shared with any Claude Code you already use.
 //   2. Answers: agent.ts drives the same binary through the Agent SDK.
 // Anthropic's terms don't allow third-party apps to offer their own Claude.ai login or to handle subscription
@@ -37,7 +37,7 @@ export function claudeBinary(): string | undefined {
 
 /** Environment for Claude Code: the chosen account, and nothing else that could override it. */
 export async function claudeEnv(): Promise<Record<string, string | undefined>> {
-  const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'ghostline' };
+  const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'ava' };
   // Don't let a stray variable or the user's own Claude Code settings pick a different account or provider.
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete env[k];
   // Test aid: point Claude Code at a fake API (used by the test harness, never set in normal use).
@@ -53,7 +53,7 @@ function run(args: string[], timeoutMs = 20_000): Promise<{ code: number; out: s
   const exe = claudeBinary();
   if (!exe) return Promise.resolve({ code: -1, out: '', err: 'Claude Code binary not found' });
   return new Promise((resolve) => {
-    execFile(exe, args, { timeout: timeoutMs, windowsHide: true, env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'ghostline' } }, (e, out, err) => {
+    execFile(exe, args, { timeout: timeoutMs, windowsHide: true, env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'ava' } }, (e, out, err) => {
       resolve({ code: e ? (typeof (e as { code?: unknown }).code === 'number' ? (e as { code: number }).code : 1) : 0, out: String(out), err: String(err) });
     });
   });
@@ -61,7 +61,7 @@ function run(args: string[], timeoutMs = 20_000): Promise<{ code: number; out: s
 
 /** Whether Claude Code is signed in (asks Claude Code; reads no credential files itself). */
 export async function claudeAuthStatus(): Promise<ClaudeAuth> {
-  if (!claudeBinary()) return { available: false, loggedIn: false, method: 'none', error: 'The bundled Claude Code is missing. Reinstall Ghostline.' };
+  if (!claudeBinary()) return { available: false, loggedIn: false, method: 'none', error: 'The bundled Claude Code is missing. Reinstall Ava.' };
   const r = await run(['auth', 'status', '--json']);
   try {
     const j = JSON.parse(r.out);

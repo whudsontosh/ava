@@ -122,7 +122,7 @@ export type OverlayEvent =
   /** Ask about an area: the frozen screen to drag a rectangle on. */
   | { type: 'select'; image: string }
   | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
-  /** A banner while Ghostline is using an app (null hides it). */
+  /** A banner while Ava is using an app (null hides it). */
   | { type: 'status'; text: string | null }
   /** A visual shown on its own, not as part of an answer (the schedule opened from the panel). */
   | { type: 'visual'; visual: import('./visuals').Visual };
@@ -200,7 +200,7 @@ export interface OverlayApi {
   setInteractive(on: boolean): void;
   /** Nothing left on screen: the overlay can hide. */
   idle(): void;
-  /** Open Ghostline's panel (account, settings). */
+  /** Open Ava's panel (account, settings). */
   openPanel(): void;
   /** The schedule for other days (◂ TODAY ▸ on a schedule card). */
   schedule(from: string, to: string): Promise<import('./visuals').ScheduleData>;

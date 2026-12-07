@@ -33,7 +33,7 @@ $r.Dispose()
 export async function transcribe(wav: Buffer): Promise<{ text: string; error?: string }> {
   if (process.platform !== 'win32') return { text: '', error: 'Voice input uses Windows speech recognition, so it only works on Windows.' };
   if (wav.length < 16000) return { text: '', error: 'Too short. Hold Ctrl+Alt while you speak.' };
-  const file = path.join(app.getPath('temp'), `ghostline-voice-${Date.now()}.wav`);
+  const file = path.join(app.getPath('temp'), `ava-voice-${Date.now()}.wav`);
   fs.writeFileSync(file, wav);
   try {
     const out = await new Promise<{ code: number; out: string; err: string }>((resolve) => {

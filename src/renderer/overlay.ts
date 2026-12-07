@@ -157,10 +157,10 @@
     const mark = document.createElement('span'); mark.className = 'a-mark'; mark.textContent = '›';
     const input = document.createElement('textarea');
     input.rows = 1; input.spellcheck = true;
-    input.placeholder = hasKey ? 'Ask anything…' : 'Sign in first: press Enter to open Ghostline';
+    input.placeholder = hasKey ? 'Ask anything…' : 'Sign in first: press Enter to open Ava';
     input.value = text;
     const eye = document.createElement('button');
-    eye.type = 'button'; eye.className = 'a-eye'; eye.title = 'Let Ghostline see your screen (Tab)';
+    eye.type = 'button'; eye.className = 'a-eye'; eye.title = 'Let Ava see your screen (Tab)';
     el.append(mark, input, eye);
     layer.append(el);
     const sync = () => { eye.textContent = screenOn ? 'SCREEN ●' : 'SCREEN ○'; eye.classList.toggle('on', screenOn); };
@@ -205,7 +205,7 @@
 
     const copy = button('⧉', 'Copy answer', () => { if (answer) void navigator.clipboard.writeText(answer.text); });
     const fresh = button('⟲', 'New topic (forget this conversation)', () => { void api.reset(); clearAll(); maybeIdle(); });
-    const { el, body } = panel({ kind: 'GHOST', title: '', width: ASK_W, cls: 'answer', tools: [copy, fresh] });
+    const { el, body } = panel({ kind: 'AVA', title: '', width: ASK_W, cls: 'answer', tools: [copy, fresh] });
     const qEl = document.createElement('div'); qEl.className = 'q'; qEl.textContent = q;
     const status = document.createElement('div'); status.className = 'status'; status.textContent = withScreen ? 'LOOKING' : 'THINKING';
     const text = document.createElement('div'); text.className = 'body a-text';
@@ -259,7 +259,7 @@
       a.el.classList.add('error');
       if (e.code === 'auth') {
         hasKey = false;
-        a.body.append(button('OPEN SIGN-IN', 'Open Ghostline to sign in', () => api.openPanel(), 'c-btn'));
+        a.body.append(button('OPEN SIGN-IN', 'Open Ava to sign in', () => api.openPanel(), 'c-btn'));
       }
     }
   });

@@ -213,7 +213,7 @@
   $<HTMLSelectElement>('voice').addEventListener('change', async (e) => showSettings(await g.set('voice', (e.target as HTMLSelectElement).value)));
   $('voice-test').addEventListener('click', () => {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance("Ghostline online. Ask me anything.");
+    const u = new SpeechSynthesisUtterance("Ava online. Ask me anything.");
     const v = speechSynthesis.getVoices().find((x) => x.name === $<HTMLSelectElement>('voice').value);
     if (v) u.voice = v;
     speechSynthesis.speak(u);

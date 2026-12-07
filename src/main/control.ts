@@ -1,7 +1,7 @@
 // Using apps for the user, like Roamies on Windows: see what's open, look at the screen, read a window's controls,
 // and click, type, press keys and scroll in it (through hands.ts / assets/hands.ps1).
 //
-// Safety (Roamies' rules): off until you turn on "Control apps" in Settings; Ghostline asks before it controls each
+// Safety (Roamies' rules): off until you turn on "Control apps" in Settings; Ava asks before it controls each
 // app (once per conversation); it never touches terminals, system tools, credential prompts or password managers,
 // never types into password fields, and Esc stops it between steps. Claude is told to ask you in its answer before
 // anything that sends, buys, posts or deletes.
@@ -22,7 +22,7 @@ const err = (text: string) => ({ text, isError: true });
 
 function gate(): string | null {
   if (!handsAvailable()) return 'Controlling apps only works on Windows.';
-  if (!getSettings().allowControl) return 'Controlling apps is switched off. Tell the user they can turn on "Control apps" in Ghostline\'s Settings (it asks before each app); don\'t retry.';
+  if (!getSettings().allowControl) return 'Controlling apps is switched off. Tell the user they can turn on "Control apps" in Ava\'s Settings (it asks before each app); don\'t retry.';
   return null;
 }
 
@@ -79,10 +79,10 @@ export function makeControlTools(ctx: ToolContext): ToolHandler[] {
   async function permit(target: string | number): Promise<WinInfo | string> {
     let w: WinInfo;
     try { w = await whois(target); } catch (e) { return e instanceof Error ? e.message : String(e); }
-    if (w.offLimits) return `That's ${w.offLimits}, which Ghostline never controls.`;
+    if (w.offLimits) return `That's ${w.offLimits}, which Ava never controls.`;
     const key = w.app.toLowerCase();
     if (!ctx.allowedApps.has(key)) {
-      const yes = await ctx.confirm(`Let Ghostline use ${w.app}?`, `"${w.title}". It will click and type there until this conversation ends. Esc stops it.`);
+      const yes = await ctx.confirm(`Let Ava use ${w.app}?`, `"${w.title}". It will click and type there until this conversation ends. Esc stops it.`);
       if (!yes) return 'The user said no. Don\'t try to control that app again unless they ask.';
       ctx.allowedApps.add(key);
     }

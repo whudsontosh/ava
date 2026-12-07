@@ -34,7 +34,7 @@ function user32(): User32 | null {
       GetCurrentThreadId: k32.func('uint32_t __stdcall GetCurrentThreadId()'),
     };
   } catch (e) {
-    console.error('[ghostline] user32 bindings unavailable:', e);
+    console.error('[ava] user32 bindings unavailable:', e);
     u = null;
   }
   return u;
@@ -104,6 +104,6 @@ export function forceFront(win: BrowserWindow) {
     }
     win.focus();
   } catch (e) {
-    console.error('[ghostline] forceFront failed:', e);
+    console.error('[ava] forceFront failed:', e);
   }
 }

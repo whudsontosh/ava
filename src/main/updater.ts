@@ -12,7 +12,7 @@ import path from 'node:path';
 import type { UpdateState } from '../shared/api';
 
 const OWNER = 'whudsontosh';
-const REPO = 'ghostline';
+const REPO = 'ava';
 const EVERY_MS = 4 * 60 * 60 * 1000;
 
 let state: UpdateState = { status: app.isPackaged ? 'idle' : 'disabled', message: app.isPackaged ? undefined : 'Updates only run in the installed app.' };
@@ -55,7 +55,7 @@ export function startUpdater() {
   autoUpdater.on('download-progress', (p) => set({ status: 'downloading', version: state.version, percent: Math.round(p.percent) }));
   autoUpdater.on('update-downloaded', (i) => {
     set({ status: 'ready', version: i.version });
-    new Notification({ title: 'Ghostline update ready', body: `Version ${i.version} is downloaded. Restart from the tray menu, or it installs next time you quit.` }).show();
+    new Notification({ title: 'Ava update ready', body: `Version ${i.version} is downloaded. Restart from the tray menu, or it installs next time you quit.` }).show();
   });
   autoUpdater.on('error', (e) => set({ status: 'error', message: String(e?.message ?? e).slice(0, 300) }));
   setTimeout(() => void checkNow(), 8000);

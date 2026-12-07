@@ -76,7 +76,7 @@ let actingNow = false;
 function systemPrompt(): string {
   const mem = memoryPrompt();
   return [
-    "You are Ghostline, an AI companion on the user's Windows desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held Ctrl+Alt and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.",
+    "You are Ava, an AI companion on the user's Windows desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held Ctrl+Alt and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.",
     'Be quick and direct. Keep the written answer short: one to four sentences, or a few bullets. Visuals carry the detail.',
     "When a picture would explain better than words, call show_visuals once, early: a mindmap for a topic's parts, a flow for a process or decision, a chart for quantities, a timeline for order in time, a table to compare, steps for a how-to or demonstration, a model for a physical object or machine. Simple questions need no visuals. Never repeat the visuals in your text.",
     "When they ask about their schedule, calendar or plans, call show_schedule (not show_visuals) with the dates they mean. When they want a mind map they can keep, edit or add to later, use mind_map instead of a show_visuals mindmap.",
@@ -84,10 +84,10 @@ function systemPrompt(): string {
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
     getSettings().allowControl ? [
-      "You can also use the user's apps when they ask you to do something on their computer: windows to see what's open, read_window to get a window's controls (with ids), act to invoke, fill, click, type, press keys and scroll, and look for a screenshot. act also has full mouse control: any button, double/triple clicks, ctrl/shift/alt+click, long press, hover (move), and drag (drag and drop, sliders, selecting, moving or resizing windows, drawing along a path); window: screen uses the mouse anywhere (taskbar, desktop, between windows). Prefer control ids (invoke, set_value) over coordinates; for coordinates, look first. Work in small batches and check the screenshot each act returns. Ghostline asks the user before you use each app.",
+      "You can also use the user's apps when they ask you to do something on their computer: windows to see what's open, read_window to get a window's controls (with ids), act to invoke, fill, click, type, press keys and scroll, and look for a screenshot. act also has full mouse control: any button, double/triple clicks, ctrl/shift/alt+click, long press, hover (move), and drag (drag and drop, sliders, selecting, moving or resizing windows, drawing along a path); window: screen uses the mouse anywhere (taskbar, desktop, between windows). Prefer control ids (invoke, set_value) over coordinates; for coordinates, look first. Work in small batches and check the screenshot each act returns. Ava asks the user before you use each app.",
       'Before anything that sends a message, posts, buys, pays, deletes or changes account settings, stop and ask the user in your answer instead of doing it. Never type passwords or payment details.',
       'When they want to learn how to do something rather than have it done, guide them: point_at with wait_for_click, one step at a time.',
-    ].join(' ') : 'If they ask you to click or type in an app for them, tell them they can turn on "Control apps" in Ghostline\'s Settings (it asks before each app). You can still guide them with point_at when a screenshot is attached.',
+    ].join(' ') : 'If they ask you to click or type in an app for them, tell them they can turn on "Control apps" in Ava\'s Settings (it asks before each app). You can still guide them with point_at when a screenshot is attached.',
     mem,
   ].filter(Boolean).join('\n\n');
 }
@@ -108,7 +108,7 @@ export const overlayAgent = new Agent(chat, {
     },
     {
       name: 'show_schedule',
-      description: "Show the user's schedule in its own large display: a table of their days (date, time, event, place). Use whenever they ask about their schedule, calendar, agenda, plans or what's on (today, tomorrow, this week, next month, specific dates). from and to are local dates YYYY-MM-DD, inclusive (up to 62 days). FIRST fetch their events with any calendar tool you have (for example Google Calendar's list_events from their Claude account; cover the whole range, all their calendars), then pass every event in events with ISO 8601 start/end including the UTC offset (all_day true for all-day events). Ghostline adds its own reminders and tasks, and any calendar links saved in its Settings. The result lists the events so you can answer questions; keep your text to one or two sentences (highlights, clashes, free time) and don't repeat the table.",
+      description: "Show the user's schedule in its own large display: a table of their days (date, time, event, place). Use whenever they ask about their schedule, calendar, agenda, plans or what's on (today, tomorrow, this week, next month, specific dates). from and to are local dates YYYY-MM-DD, inclusive (up to 62 days). FIRST fetch their events with any calendar tool you have (for example Google Calendar's list_events from their Claude account; cover the whole range, all their calendars), then pass every event in events with ISO 8601 start/end including the UTC offset (all_day true for all-day events). Ava adds its own reminders and tasks, and any calendar links saved in its Settings. The result lists the events so you can answer questions; keep your text to one or two sentences (highlights, clashes, free time) and don't repeat the table.",
       shape: (z) => ({
         from: z.string().describe('First day, YYYY-MM-DD'),
         to: z.string().describe('Last day, YYYY-MM-DD (inclusive)'),
@@ -129,7 +129,7 @@ export const overlayAgent = new Agent(chat, {
         return {
           text: [
             `Shown the schedule ${data.from} to ${data.to}: ${data.events.length} event(s).`,
-            data.connected || extra.length ? '' : 'No events were passed in and no calendar links are saved. If you have a calendar tool, fetch the events and call show_schedule again with them; otherwise tell them to connect Google Calendar in their Claude account (or add a calendar link in Ghostline Settings > Calendars).',
+            data.connected || extra.length ? '' : 'No events were passed in and no calendar links are saved. If you have a calendar tool, fetch the events and call show_schedule again with them; otherwise tell them to connect Google Calendar in their Claude account (or add a calendar link in Ava Settings > Calendars).',
             data.problems.length ? `Problems: ${data.problems.join('; ')}` : '',
             data.events.slice(0, 120).map(fmt).join('\n'),
           ].filter(Boolean).join('\n'),
@@ -138,7 +138,7 @@ export const overlayAgent = new Agent(chat, {
     },
     {
       name: 'mind_map',
-      description: `The user's saved mind maps: interactive maps they keep, edit by hand in Ghostline's Mind Maps window, and grow over time. Use for "make a mind map I can keep/add to", "add X to my <name> map", "open my maps". (For a one-off picture, show_visuals' mindmap is enough.)
+      description: `The user's saved mind maps: interactive maps they keep, edit by hand in Ava's Mind Maps window, and grow over time. Use for "make a mind map I can keep/add to", "add X to my <name> map", "open my maps". (For a one-off picture, show_visuals' mindmap is enough.)
 Actions:
 - list: their maps.
 - create: title (the centre) and nodes, a nested tree [{text, color?, note?, children: [...]}], 3 to 8 main branches. Opens it.
@@ -204,7 +204,7 @@ color: amber, teal, blue, pink, white, rust.`,
     // Reading your calendar (for the schedule display) doesn't ask; creating, changing or deleting events still does.
     if (/calendar/i.test(server) && /^(list|get|search)_|^suggest_time$/i.test(tool)) return true;
     const name = server.replace(/^claude_ai_/i, '').replace(/_/g, ' ');
-    const yes = await askUser(`Let Ghostline use ${name}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${name} connection. Allowed until this conversation ends.`);
+    const yes = await askUser(`Let Ava use ${name}?`, `Claude wants to use "${tool.replace(/_/g, ' ')}" from your ${name} connection. Allowed until this conversation ends.`);
     if (yes) allowedApps.add(key);
     return yes;
   },
@@ -310,7 +310,7 @@ function waitForClick(r: { x: number; y: number; w: number; h: number }, timeout
 }
 
 /**
- * While Ghostline is acting in another app (or waiting for a click), that app has the keyboard, so Esc is claimed
+ * While Ava is acting in another app (or waiting for a click), that app has the keyboard, so Esc is claimed
  * system-wide to stop it, and given back as soon as it's done.
  */
 let escHeld = 0;
@@ -391,7 +391,7 @@ async function grab(display: Display, edge: number): Promise<NativeImage | null>
     const src = sources.find((s) => s.display_id === String(display.id)) ?? (sources.length === 1 ? sources[0] : undefined);
     return src && !src.thumbnail.isEmpty() ? src.thumbnail : null;
   } catch (e) {
-    console.error('[ghostline] screenshot failed:', e);
+    console.error('[ava] screenshot failed:', e);
     return null;
   }
 }
@@ -403,7 +403,7 @@ function toShot(img: NativeImage, rect: ShotMeta['rect'], cursor: { x: number; y
   return {
     shot: {
       data: img.toJPEG(82).toString('base64'),
-      note: `[${what}, ${s.width}x${s.height} px.${cx !== null ? ` Their cursor was at (${cx}, ${cy}).` : ''} Ghostline's own prompt box may show near the cursor; ignore it.]`,
+      note: `[${what}, ${s.width}x${s.height} px.${cx !== null ? ` Their cursor was at (${cx}, ${cy}).` : ''} Ava's own prompt box may show near the cursor; ignore it.]`,
     },
     meta: { imgW: s.width, imgH: s.height, rect },
   };
@@ -561,7 +561,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   openPanel = opts.openPanel;
   createWindow();
 
-  // Microphone for "hold Ctrl+Alt to talk": only Ghostline's own pages can ask, and only for audio.
+  // Microphone for "hold Ctrl+Alt to talk": only Ava's own pages can ask, and only for audio.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
     const own = wc.getURL().startsWith('file://');
     const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
@@ -607,7 +607,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
     event({ type: 'voice', state: 'idle', text: r.text, error: r.error });
   });
   ipcMain.on('overlay:interactive', (_e, on: unknown) => {
-    if (actingNow) return; // stays click-through while Ghostline is using an app
+    if (actingNow) return; // stays click-through while Ava is using an app
     win?.setIgnoreMouseEvents(!on, { forward: true });
   });
   ipcMain.on('overlay:idle', () => {
@@ -630,11 +630,11 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   startReminderClock((r) => {
     if (r.task) {
       // A scheduled task: answer it now, at the top of the main screen.
-      new Notification({ title: 'Ghostline', body: `Working on: ${r.text}` }).show();
+      new Notification({ title: 'Ava', body: `Working on: ${r.text}` }).show();
       void askFromPanel(r.task);
       return;
     }
-    new Notification({ title: 'Ghostline reminder', body: r.text }).show();
+    new Notification({ title: 'Ava reminder', body: r.text }).show();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
     if (!ensureWindow().isVisible()) onDisplay(display);

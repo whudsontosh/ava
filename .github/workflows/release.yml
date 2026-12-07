@@ -1,4 +1,4 @@
-# Builds the Windows installer and publishes it as a GitHub Release. Installed copies of Ghostline find the new
+# Builds the Windows installer and publishes it as a GitHub Release. Installed copies of Ava find the new
 # release on their next update check and update themselves. A release happens when:
 #   - the version in package.json changes on main (e.g. `npm version patch` + push), or
 #   - a version tag (v1.2.3) is pushed, or
@@ -104,7 +104,7 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists"
           else
-            gh release create "$TAG" --draft --verify-tag --title "Ghostline $TAG" --notes "Ghostline $TAG. Installed copies update themselves; new installs: download Ghostline-Setup-${TAG#v}.exe below."
+            gh release create "$TAG" --draft --verify-tag --title "Ava $TAG" --notes "Ava $TAG. Installed copies update themselves; new installs: download Ava-Setup-${TAG#v}.exe below."
           fi
 
       - name: Build installer (and upload it to the release)
@@ -129,6 +129,6 @@ jobs:
         if: steps.plan.outputs.mode == 'build'
         uses: actions/upload-artifact@v4
         with:
-          name: Ghostline-installer
+          name: Ava-installer
           path: release/*.exe
           retention-days: 14

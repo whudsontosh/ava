@@ -1,6 +1,6 @@
-﻿# Ghostline "hands": sees windows, reads their controls and works them, through Windows UI Automation and SendInput.
+﻿# Ava "hands": sees windows, reads their controls and works them, through Windows UI Automation and SendInput.
 # Same idea as Roamies' hands-win (Rust): one command in, one JSON line out. Runs as a long-lived PowerShell 5.1
-# process (built into Windows, nothing to install); Ghostline talks to it over stdin/stdout.
+# process (built into Windows, nothing to install); Ava talks to it over stdin/stdout.
 #
 #   {"id":1,"cmd":"windows"}                                   visible top-level windows, front one marked
 #   {"id":2,"cmd":"read","window":"front"}                     a window's controls, numbered (ids for act)
@@ -8,7 +8,7 @@
 #   {"id":4,"cmd":"whois","window":"notepad"}                  which window/app a target means (for permission prompts)
 #
 # Safety, as in Roamies: never acts in terminals, system tools, credential prompts or password managers (HANDS_OFF),
-# never types into password fields, and Ghostline itself asks you before it controls each app.
+# never types into password fields, and Ava itself asks you before it controls each app.
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 try { [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -200,11 +200,11 @@ $HANDS_OFF = @{
   '1password' = '1Password'; 'bitwarden' = 'Bitwarden'; 'keepass' = 'KeePass'; 'keepassxc' = 'KeePassXC';
   'lastpass' = 'LastPass'; 'dashlane' = 'Dashlane'; 'nordpass' = 'NordPass'; 'keeper' = 'Keeper'; 'roboform' = 'RoboForm';
   'devenv' = 'Visual Studio'; 'searchhost' = 'Windows Search'; 'searchapp' = 'Windows Search';
-  'startmenuexperiencehost' = 'Start menu'; 'shellexperiencehost' = 'Windows shell'; 'ghostline' = 'Ghostline'
+  'startmenuexperiencehost' = 'Start menu'; 'shellexperiencehost' = 'Windows shell'; 'ghostline' = 'Ava'; 'ava' = 'Ava'
 }
 
-# Ghostline's own windows (the installed app, or Electron in a dev run): never the "front" window you mean.
-$SELF = @('ghostline', 'electron')
+# Ava's own windows (the installed app, or Electron in a dev run): never the "front" window you mean.
+$SELF = @('ava', 'ghostline', 'electron')
 
 # Control types worth listing even without a name.
 $INTERACTIVE = @('Button','Edit','CheckBox','RadioButton','ComboBox','Hyperlink','MenuItem','TabItem','ListItem','TreeItem','Slider','Spinner','SplitButton','Document','MenuBar','Menu','Tab','DataItem','Thumb','ScrollBar')
@@ -250,7 +250,7 @@ function TopWindows {
 # "front", a window handle, or part of a title / app name.
 function FindWindow($target) {
   if ($null -eq $target -or "$target" -eq '' -or "$target" -eq 'front') {
-    # The front window that isn't Ghostline itself: when you ask from Ghostline's prompt, its overlay has focus, but
+    # The front window that isn't Ava itself: when you ask from Ava's prompt, its overlay has focus, but
     # you mean the app underneath. Top-level windows come in z-order, topmost first.
     foreach ($w in (TopWindows)) {
       if ($SELF -contains $w.app.ToLower()) { continue }
@@ -279,7 +279,7 @@ function WinInfo($w) {
 function ReadWindow($target, [int]$max) {
   $w = FindWindow $target
   $info = WinInfo $w
-  if ($info.offLimits) { throw "Ghostline doesn't read or control $($info.offLimits)." }
+  if ($info.offLimits) { throw "Ava doesn't read or control $($info.offLimits)." }
   $cr = New-Object System.Windows.Automation.CacheRequest
   foreach ($p in @($AE::NameProperty, $AE::ControlTypeProperty, $AE::BoundingRectangleProperty, $AE::IsEnabledProperty,
                    $AE::AutomationIdProperty, $AE::IsPasswordProperty, $AE::IsOffscreenProperty, $AE::HasKeyboardFocusProperty,
@@ -357,7 +357,7 @@ function CheckPoint([int]$x, [int]$y) {
   $h = [GLNative]::TopWindowAt($x, $y)
   $app = AppOf ([int][GLNative]::ProcessOf($h))
   $off = OffLimits $app
-  if ($off) { throw "That spot is in $off, which Ghostline doesn't control." }
+  if ($off) { throw "That spot is in $off, which Ava doesn't control." }
 }
 
 $MOUSE_STEPS = @('click', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'wait')
@@ -395,10 +395,10 @@ function Step($target, $s) {
   } else {
     $w = FindWindow $target
     $info = WinInfo $w
-    if ($info.offLimits) { throw "Ghostline doesn't control $($info.offLimits)." }
+    if ($info.offLimits) { throw "Ava doesn't control $($info.offLimits)." }
     if ($what -ne 'wait' -and $what -ne 'move') { [void][GLNative]::Focus([IntPtr]$info.hwnd) }
     $front = OffLimits (FrontApp)
-    if ($front -and $what -notin 'wait', 'move') { throw "$front is in front, and Ghostline doesn't control it." }
+    if ($front -and $what -notin 'wait', 'move') { throw "$front is in front, and Ava doesn't control it." }
   }
   $restore = [GLNative]::Cursor()
   try {
@@ -455,7 +455,7 @@ function Step($target, $s) {
       }
       'set_value' {
         $e = Element $s.id
-        if ($e.Current.IsPassword) { throw "That's a password field. Ghostline never types passwords." }
+        if ($e.Current.IsPassword) { throw "That's a password field. Ava never types passwords." }
         $o = $null
         if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$o)) { $o.SetValue("$($s.text)"); return "set [$($s.id)]" }
         $e.SetFocus(); Start-Sleep -Milliseconds 80; [GLNative]::Keys(@(0x11), 0x41); [GLNative]::Type("$($s.text)"); return "typed into [$($s.id)]"
@@ -463,13 +463,13 @@ function Step($target, $s) {
       'type' {
         if ($s.id) { (Element $s.id).SetFocus(); Start-Sleep -Milliseconds 80 }
         $f = $AE::FocusedElement
-        if ($f -and $f.Current.IsPassword) { throw "The focused field is a password field. Ghostline never types passwords." }
+        if ($f -and $f.Current.IsPassword) { throw "The focused field is a password field. Ava never types passwords." }
         [GLNative]::Type("$($s.text)")
         return "typed $(("$($s.text)").Length) characters"
       }
       'key' {
         $combo = ("$($s.keys)").ToLower() -replace '\s', ''
-        if ($BLOCKED_KEYS -contains $combo) { throw "Ghostline doesn't press $combo." }
+        if ($BLOCKED_KEYS -contains $combo) { throw "Ava doesn't press $combo." }
         $parts = $combo.Split('+')
         $mods = @(); $key = $null
         foreach ($k in $parts) {

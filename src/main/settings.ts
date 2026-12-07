@@ -1,4 +1,4 @@
-// User settings, kept as plain JSON in %APPDATA%\Ghostline\settings.json. Never put secrets here (see secrets.ts).
+// User settings, kept as plain JSON in %APPDATA%\Ava\settings.json. Never put secrets here (see secrets.ts).
 import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';

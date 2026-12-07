@@ -56,7 +56,7 @@ function start(): Promise<void> {
           started = true; clearTimeout(boot); resolve();
           // Clicks only land right if the helper sees real screen pixels (per-monitor DPI awareness).
           call<{ awareness: number; virtual: number[] }>('screen').then((r) => {
-            if (r.awareness !== 2) console.warn(`[ghostline] hands: DPI awareness is ${r.awareness}, not per-monitor; clicks may be off on scaled screens`);
+            if (r.awareness !== 2) console.warn(`[ava] hands: DPI awareness is ${r.awareness}, not per-monitor; clicks may be off on scaled screens`);
           }).catch(() => {});
           continue;
         }

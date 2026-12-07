@@ -1,4 +1,4 @@
-// Ghostline's tools besides show_visuals (visuals.ts): memory, reminders, pointing at things on screen, and opening
+// Ava's tools besides show_visuals (visuals.ts): memory, reminders, pointing at things on screen, and opening
 // apps, sites and files. Same rules as Roamies (sidecar/tools.mjs + safety.mjs): anything that acts on the computer
 // is off until you turn it on in Settings, and even then asks you first, every time.
 import { shell } from 'electron';
@@ -33,9 +33,9 @@ export interface ToolContext {
   waitForClick(r: { x: number; y: number; w: number; h: number }, timeoutMs: number): Promise<'clicked' | 'timeout' | 'stopped' | 'unsupported'>;
   /** Esc was pressed during this answer. */
   stopped(): boolean;
-  /** A banner on screen while Ghostline is acting (null hides it). */
+  /** A banner on screen while Ava is acting (null hides it). */
   status(text: string | null): void;
-  /** Apps the user allowed Ghostline to control in this conversation. */
+  /** Apps the user allowed Ava to control in this conversation. */
   allowedApps: Set<string>;
 }
 
@@ -75,7 +75,7 @@ export function makeTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'schedule_task',
-      description: 'Do something for the user later or regularly: at the time, Ghostline answers `prompt` on its own and shows the answer on screen (plus a notification). E.g. "every weekday at 8:00, summarize today\'s weather in Edmonton and my reminders". text: a short title. when: local YYYY-MM-DDTHH:MM. repeat: daily | weekdays | weekly (optional). Use set_reminder instead for a plain nudge.',
+      description: 'Do something for the user later or regularly: at the time, Ava answers `prompt` on its own and shows the answer on screen (plus a notification). E.g. "every weekday at 8:00, summarize today\'s weather in Edmonton and my reminders". text: a short title. when: local YYYY-MM-DDTHH:MM. repeat: daily | weekdays | weekly (optional). Use set_reminder instead for a plain nudge.',
       shape: (z: Z) => ({ text: z.string(), prompt: z.string(), when: z.string(), repeat: z.enum(['daily', 'weekdays', 'weekly']).optional() }),
       run(input) {
         const i = input as { text?: unknown; prompt?: unknown; when?: unknown; repeat?: unknown };
@@ -157,10 +157,10 @@ wait_for_click: true makes it a walkthrough step: only the first mark is shown, 
     },
     {
       name: 'open',
-      description: 'Open a website, a file or folder, or an app on the user\'s computer, e.g. "https://youtube.com", "C:\\\\Users\\\\me\\\\Documents", "notepad", "spotify". The user is asked to allow it first. If it\'s switched off, tell them they can turn on "Open apps, sites and files" in Ghostline\'s Settings.',
+      description: 'Open a website, a file or folder, or an app on the user\'s computer, e.g. "https://youtube.com", "C:\\\\Users\\\\me\\\\Documents", "notepad", "spotify". The user is asked to allow it first. If it\'s switched off, tell them they can turn on "Open apps, sites and files" in Ava\'s Settings.',
       shape: (z: Z) => ({ target: z.string() }),
       async run(input) {
-        if (!getSettings().allowOpen) return err('Opening things is switched off in Ghostline\'s Settings ("Open apps, sites and files"). Tell the user how to turn it on; don\'t retry.');
+        if (!getSettings().allowOpen) return err('Opening things is switched off in Ava\'s Settings ("Open apps, sites and files"). Tell the user how to turn it on; don\'t retry.');
         const what = classify(String((input as { target?: unknown })?.target ?? ''));
         if (typeof what === 'string') return err(what);
         const allowed = await ctx.confirm(`Open ${what.kind === 'url' ? 'this site' : what.kind === 'app' ? 'this app' : 'this ' + what.kind}?`, what.label);
@@ -205,7 +205,7 @@ export function classify(raw: string): Target | string {
   const p = t.startsWith('~') ? path.join(os.homedir(), t.slice(1)) : t;
   if (/^([a-z]:[\\/]|\\\\|~|\/)/i.test(t)) {
     if (!fs.existsSync(p)) return `There's no file or folder at ${t}.`;
-    if (/\.(exe|bat|cmd|ps1|vbs|js|msi|scr|com|lnk|reg)$/i.test(p)) return 'For safety, Ghostline only opens programs by name, not by path.';
+    if (/\.(exe|bat|cmd|ps1|vbs|js|msi|scr|com|lnk|reg)$/i.test(p)) return 'For safety, Ava only opens programs by name, not by path.';
     const isDir = fs.statSync(p).isDirectory();
     return { kind: isDir ? 'folder' : 'file', value: p, label: p };
   }

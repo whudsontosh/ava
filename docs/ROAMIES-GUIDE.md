@@ -1,7 +1,7 @@
 # Learning from Roamies
 
-Roamies (https://github.com/KenKaiii/Roamies) is the reference for how to do the hard parts. Ghostline borrows
-**ideas and approaches**, not code. Roamies is AGPL-3.0: copying its code into Ghostline would make Ghostline
+Roamies (https://github.com/KenKaiii/Roamies) is the reference for how to do the hard parts. Ava borrows
+**ideas and approaches**, not code. Roamies is AGPL-3.0: copying its code into Ava would make Ava
 AGPL too. That's fine for personal use; it only matters if you distribute it. Rewrite in your own words and you avoid
 the question.
 
@@ -9,7 +9,7 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 
 ## Done: cursor prompt + overlay visuals
 
-| What | Where in Roamies | Ghostline |
+| What | Where in Roamies | Ava |
 |---|---|---|
 | Tap two modifiers to type a question | `src-tauri/src/tap.rs` (the tap rules), `mods_down` / `other_input_down` in `src-tauri/src/main.rs` | `src/main/tap.ts` + `src/main/win32.ts` (GetAsyncKeyState via koffi) |
 | Prompt beside the cursor | `roamies/ask-bar.js` | `openAsk()` in `src/renderer/overlay.ts` |
@@ -21,7 +21,7 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 
 ## Done in 0.3.0
 
-| What | Where in Roamies | Ghostline |
+| What | Where in Roamies | Ava |
 |---|---|---|
 | Menu bar / tray panel for settings | `showcase/panel/` | `ui/panel.html`, `src/renderer/panel.ts` |
 | Tray icon next to the clock on Windows 11 | `sidecar/wintray.mjs` | `src/main/wintray.ts` |
@@ -35,7 +35,7 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 
 ## Done in 0.4.0
 
-| What | Where in Roamies | Ghostline |
+| What | Where in Roamies | Ava |
 |---|---|---|
 | Seeing windows, reading controls, clicking/typing/scrolling in apps | `hands-win/src/` (`uia.rs`, `act.rs`, `win.rs`, `capture.rs`) | `assets/hands.ps1` (UI Automation + SendInput in PowerShell), `src/main/hands.ts`, `src/main/control.ts` |
 | Apps it never touches (`HANDS_OFF`), no typing into password fields | `hands-win/src/logic.rs`, `act.rs` | `$HANDS_OFF`, `IsPassword` checks in `hands.ps1` |
@@ -49,11 +49,11 @@ Paths below are inside `showcase/tauri/` of the Roamies repo.
 Still to borrow: Windows OCR for text inside images and canvases (`hands-win/src/ocr.rs`), finding controls by visible
 text across apps (`find-text`), and Roamies' voice model (`voice-win/`, Parakeet).
 
-## Ghostline's own (0.5.0)
+## Ava's own (0.5.0)
 
 Not in Roamies; made for one user's needs.
 
-| What | Ghostline |
+| What | Ava |
 |---|---|
 | Schedule display: a pinned, centred table with day navigation | `show_schedule` in `src/main/overlay.ts`, `src/main/calendar.ts`, `R.schedule` in `visuals2d.ts` |
 | Calendar source: Google Calendar via the claude.ai connector (Claude Code loads it); iCal links as a backup | read-only calendar tools auto-allowed in `allowMcp`; `ical.js` for links |
@@ -61,13 +61,13 @@ Not in Roamies; made for one user's needs.
 
 ## Reference: area capture on Windows
 
-| What | Where in Roamies | Ghostline approach |
+| What | Where in Roamies | Ava approach |
 |---|---|---|
 | Drag-to-select an area (Windows) | `src-tauri/hands-win/src/select.rs` | Same idea in Electron: grab the screen **first** (so it "freezes"), show it full-screen in a borderless overlay window, dimmed, with the dragged rectangle shown bright. Esc or right-click cancels. Crop and save PNG. |
 | Grabbing pixels | `src-tauri/hands-win/src/capture.rs` (GDI `BitBlt`, `PrintWindow` for one window) | Electron `desktopCapturer.getSources({ types: ['screen'], thumbnailSize: <display size × scaleFactor> })` per display. |
 | Freehand "circle an area" + hotkey | `src-tauri/voice-win/src/ink.rs`, hotkey registration in `src-tauri/src/main.rs` (~line 2200) | Not needed: rectangle only. Register a second `globalShortcut` (e.g. Ctrl+Shift+S). |
 | Sending the picture to the model | `sidecar/pointing.mjs` (maps image pixels ↔ screen points), `sidecar/cardimage.mjs` | Add an image content block (base64 PNG) to the user message in `agent.ts`. Downscale big snips to ≤1568 px on the long edge first. |
-| Overlay must not appear in its own screenshot | `src-tauri/src/snapshot.rs` (macOS fade trick) | Hide Ghostline's window before grabbing; show the overlay only after the grab. |
+| Overlay must not appear in its own screenshot | `src-tauri/src/snapshot.rs` (macOS fade trick) | Hide Ava's window before grabbing; show the overlay only after the grab. |
 
 **Gotchas Roamies hit:** multiple monitors with different DPI scaling (convert with each display's `scaleFactor`);
 the overlay window must be focusable to catch Esc; a failed capture should say why instead of silently doing nothing.
@@ -85,7 +85,7 @@ Rules worth copying: risky things are **off until you switch them on**; overwrit
 change things, and acting in other apps **ask first**; paths containing keys (`.ssh`, `.env`, `auth.json`) are
 off limits; every rule change gets a test.
 
-For Ghostline: the Anthropic SDK's tool use (`tools: [...]`, then loop on `stop_reason === 'tool_use'`), with a
+For Ava: the Anthropic SDK's tool use (`tools: [...]`, then loop on `stop_reason === 'tool_use'`), with a
 `confirm()` that pops a themed yes/no card in the chat window before anything risky runs.
 
 ## Then: MCP servers
@@ -95,7 +95,7 @@ For Ghostline: the Anthropic SDK's tool use (`tools: [...]`, then loop on `stop_
 | MCP client, config file, importing Claude Desktop's list | `sidecar/mcp.mjs` (reads `%APPDATA%\Claude\claude_desktop_config.json`) |
 | Screening an MCP server before adding it | `checkMcpServer` / `checkMcpCall` in `sidecar/safety.mjs` |
 
-For Ghostline: the official `@modelcontextprotocol/sdk` client, an `mcp.json` in the data folder in the same
+For Ava: the official `@modelcontextprotocol/sdk` client, an `mcp.json` in the data folder in the same
 `{ "mcpServers": { … } }` shape Claude Desktop uses, so you can copy entries across.
 
 ## Later

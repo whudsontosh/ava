@@ -1,7 +1,7 @@
 // MCP connections: other apps and services Claude can use through their MCP servers, like Roamies' mcp.mjs.
-// The list is %APPDATA%\Ghostline\mcp.json in the same { "mcpServers": { … } } shape Claude Desktop uses, so entries
+// The list is %APPDATA%\Ava\mcp.json in the same { "mcpServers": { … } } shape Claude Desktop uses, so entries
 // can be copied across (or imported with one click). Servers are handed to Claude Code, which runs or connects to
-// them; Ghostline asks you before Claude uses a server's tools (see canUseTool in agent.ts).
+// them; Ava asks you before Claude uses a server's tools (see canUseTool in agent.ts).
 import { app, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +29,7 @@ function write(f: McpFile) {
 
 /** Only well-formed entries: a command to run, or an http(s) address. */
 function valid(name: string, e: McpEntry): boolean {
-  if (!NAME.test(name) || name === 'ghostline' || !e || typeof e !== 'object') return false;
+  if (!NAME.test(name) || name === 'ava' || !e || typeof e !== 'object') return false;
   if (typeof e.url === 'string') return /^https?:\/\//i.test(e.url);
   return typeof e.command === 'string' && e.command.trim().length > 0;
 }
@@ -49,7 +49,7 @@ export function setServerEnabled(name: string, on: boolean) {
   write(f);
 }
 
-/** Copy servers from Claude Desktop's config (names already in Ghostline's list are kept as they are). */
+/** Copy servers from Claude Desktop's config (names already in Ava's list are kept as they are). */
 export function importFromClaudeDesktop(): { added: string[]; error?: string } {
   let src: Record<string, McpEntry>;
   try {

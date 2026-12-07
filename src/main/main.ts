@@ -1,10 +1,12 @@
-// Ghostline's app process. Like Roamies, it's a small button in the tray next to the clock (no taskbar button):
+// Ava's app process. Like Roamies, it's a small button in the tray next to the clock (no taskbar button):
 // click it for the panel (account, memory, settings). Everything else happens at the cursor:
 //   tap Ctrl+Shift      ask at the cursor          Ctrl+Shift+A   ask about an area
 //   hold Ctrl+Alt       talk                       Ctrl+Alt+S     hide / show what's drawn
 //   Ctrl+Alt+Space      open the panel             Esc            stop / clear
+import './migrate-first'; // Ghostline → Ava: must run before any other module touches the data folder
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import path from 'node:path';
+import { finishRename } from './rename';
 import type { AppInfo, AuthStatus, PanelSettings } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
@@ -53,8 +55,10 @@ app.on('window-all-closed', () => {});
 app.on('will-quit', () => { globalShortcut.unregisterAll(); stopKeys?.(); });
 
 function start() {
+  // Kept from the Ghostline days: Windows ties notifications, the installer's upgrade and the start-with-Windows entry to it.
   app.setAppUserModelId('com.ghostline.app');
-  console.log(`[ghostline] v${app.getVersion()} · Claude Code: ${claudeBinary() ?? 'MISSING'}`);
+  finishRename();
+  console.log(`[ava] v${app.getVersion()} · Claude Code: ${claudeBinary() ?? 'MISSING'}`);
   void refreshClaudeAuth(); // in the background; nothing waits on it
   createPanel();
   createTray();
@@ -73,8 +77,8 @@ function start() {
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
     new Notification({
-      title: 'Ghostline is online',
-      body: 'Tap Ctrl+Shift anywhere to ask at your cursor. The Ghostline button next to the clock has your settings.',
+      title: 'Ava is online',
+      body: 'Tap Ctrl+Shift anywhere to ask at your cursor. The Ava button next to the clock has your settings.',
       icon: asset('icon.png'),
     }).show();
     updateSettings({ welcomed: true });
@@ -82,7 +86,7 @@ function start() {
   }
   // Dev aid: which OS process each window's page runs in (to see who is using CPU).
   if (DEV || process.env.GHOSTLINE_PIDS) setTimeout(() => {
-    for (const w of BrowserWindow.getAllWindows()) console.log(`[ghostline] pid ${w.webContents.getOSProcessId()} → ${w.webContents.getURL().split('/').pop()}`);
+    for (const w of BrowserWindow.getAllWindows()) console.log(`[ava] pid ${w.webContents.getOSProcessId()} → ${w.webContents.getURL().split('/').pop()}`);
   }, 5000);
   // Dev aids: `electron . --test-overlay` / `--test-panel` open them right away.
   if (process.argv.includes('--test-overlay')) setTimeout(() => void openAtCursor(), 1500);
@@ -163,7 +167,7 @@ function togglePanel() {
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
-  tray.setToolTip('Ghostline · tap Ctrl+Shift to ask');
+  tray.setToolTip('Ava · tap Ctrl+Shift to ask');
   tray.on('click', () => togglePanel());
   rebuildTrayMenu();
 }
@@ -177,7 +181,7 @@ function rebuildTrayMenu() {
     : u.status === 'disabled' ? { label: `Version ${app.getVersion()}`, enabled: false }
     : { label: `Check for updates  (v${app.getVersion()})`, click: () => void checkNow() };
   tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Ghostline', click: () => showPanel() },
+    { label: 'Open Ava', click: () => showPanel() },
     { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => void openAtCursor() },
     { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
     { label: 'My schedule', click: () => showScheduleNow() },
@@ -186,7 +190,7 @@ function rebuildTrayMenu() {
     updateItem,
     { label: 'Open data folder', click: () => void shell.openPath(app.getPath('userData')) },
     { type: 'separator' },
-    { label: 'Quit Ghostline', click: () => app.quit() },
+    { label: 'Quit Ava', click: () => app.quit() },
   ]));
 }
 
@@ -196,7 +200,7 @@ const TAP_FALLBACK = 'Control+Shift+Space';
 
 function registerShortcuts() {
   const reg = (accel: string, fn: () => void, what: string) => {
-    if (!globalShortcut.register(accel, fn)) console.warn(`[ghostline] couldn't claim ${accel} (${what}); another app may use it`);
+    if (!globalShortcut.register(accel, fn)) console.warn(`[ava] couldn't claim ${accel} (${what}); another app may use it`);
   };
   reg('Control+Shift+A', () => void openAreaSelect(), 'ask about an area');
   reg('Control+Alt+S', () => toggleVisible(), 'hide/show');

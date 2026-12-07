@@ -86,7 +86,7 @@ export function watchKeys(h: KeyHandlers, everyMs = 25): () => void {
       }
       active = mods !== 0;
     } catch (e) {
-      console.error('[ghostline] key poll failed:', e);
+      console.error('[ava] key poll failed:', e);
     }
   }, everyMs);
   return () => clearInterval(t);
@@ -102,7 +102,7 @@ export function watchTap(chord: number, onTap: () => void, everyMs = 16): () => 
     try {
       if (det.step(modsDown(), otherInputDown, Date.now())) onTap();
     } catch (e) {
-      console.error('[ghostline] tap poll failed:', e);
+      console.error('[ava] tap poll failed:', e);
     }
   }, everyMs);
   return () => clearInterval(t);

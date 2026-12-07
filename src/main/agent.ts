@@ -71,10 +71,10 @@ interface Reply { id: string; hadText: boolean; text: string; stopping: boolean;
 
 /** Whether the chosen account can answer. Uses the cached sign-in state (see claudecode.ts) when there is one. */
 export async function accountReady(): Promise<string | null> {
-  if (getSettings().authMode === 'apikey') return (await getApiKey()) ? null : 'Add your API key first: open Ghostline from the tray (next to the clock) → Settings.';
+  if (getSettings().authMode === 'apikey') return (await getApiKey()) ? null : 'Add your API key first: open Ava from the tray (next to the clock) → Settings.';
   const st = cachedClaudeAuth() ?? (await refreshClaudeAuth());
   if (st.error && !st.available) return st.error;
-  if (!st.loggedIn) return 'Sign in with Claude first: click the Ghostline button next to the clock → Sign in.';
+  if (!st.loggedIn) return 'Sign in with Claude first: click the Ava button next to the clock → Sign in.';
   return null;
 }
 
@@ -146,7 +146,7 @@ export class Agent {
     const [sdk, { z }] = await loadSdk();
     const tools = this.opts.tools ?? [];
     const server = tools.length ? sdk.createSdkMcpServer({
-      name: 'ghostline',
+      name: 'ava',
       version: app.getVersion(),
       alwaysLoad: true,
       tools: tools.map((t) => sdk.tool(t.name, t.description, t.shape(z) as Parameters<Sdk['tool']>[2], async (args: unknown) => {
@@ -169,17 +169,17 @@ export class Agent {
         // Claude Code doesn't spend an extra request writing one.
         thinking: { type: 'disabled' },
         effort: 'low',
-        title: 'Ghostline',
+        title: 'Ava',
         systemPrompt: this.opts.system(),
         tools: [],
-        mcpServers: { ...(this.opts.mcpServers?.() ?? {}), ...(server ? { ghostline: server } : {}) } as Record<string, never>,
-        allowedTools: tools.map((t) => `mcp__ghostline__${t.name}`),
+        mcpServers: { ...(this.opts.mcpServers?.() ?? {}), ...(server ? { ava: server } : {}) } as Record<string, never>,
+        allowedTools: tools.map((t) => `mcp__ava__${t.name}`),
         // Our own tools are pre-approved; anything else (your MCP servers' tools) goes through canUseTool, which asks you.
         permissionMode: 'default',
         canUseTool: async (toolName: string, input: Record<string, unknown>) => {
           const m = /^mcp__([^_].*?)__(.+)$/.exec(toolName);
-          if (m && m[1] !== 'ghostline' && this.opts.allowMcp && (await this.opts.allowMcp(m[1], m[2]))) return { behavior: 'allow' as const, updatedInput: input };
-          return { behavior: 'deny' as const, message: m ? 'The user did not allow that.' : 'That tool is not available in Ghostline.' };
+          if (m && m[1] !== 'ava' && this.opts.allowMcp && (await this.opts.allowMcp(m[1], m[2]))) return { behavior: 'allow' as const, updatedInput: input };
+          return { behavior: 'deny' as const, message: m ? 'The user did not allow that.' : 'That tool is not available in Ava.' };
         },
         settingSources: [],
         includePartialMessages: true,
@@ -272,7 +272,7 @@ export class Agent {
 
 function describe(code: string): { message: string; code: 'auth' | 'rate' | 'network' | 'other' } {
   switch (code) {
-    case 'authentication_failed': markClaudeSignedOut(); return { code: 'auth', message: 'Your sign-in was rejected or has expired. Sign in again: Ghostline button next to the clock → Sign in.' };
+    case 'authentication_failed': markClaudeSignedOut(); return { code: 'auth', message: 'Your sign-in was rejected or has expired. Sign in again: Ava button next to the clock → Sign in.' };
     case 'oauth_org_not_allowed': return { code: 'auth', message: "This Claude account's organization doesn't allow this use." };
     case 'account_on_hold': return { code: 'auth', message: 'This Claude account is on hold.' };
     case 'verification_required': return { code: 'auth', message: 'Anthropic needs you to verify your account. Sign in at claude.ai.' };

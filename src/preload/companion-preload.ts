@@ -1,4 +1,4 @@
-// The companion page's bridge (window.companion): it only listens for what Ghostline is doing.
+// The companion page's bridge (window.companion): it only listens for what Ava is doing.
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('companion', {

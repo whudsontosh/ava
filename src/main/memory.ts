@@ -1,5 +1,5 @@
-// What Ghostline remembers: facts about you ("I'm learning Rust", "my manager is Sam") and reminders with a time,
-// like Roamies' commitments and notes (sidecar/store.mjs, snooze.mjs). Kept in %APPDATA%\Ghostline\memory.json on
+// What Ava remembers: facts about you ("I'm learning Rust", "my manager is Sam") and reminders with a time,
+// like Roamies' commitments and notes (sidecar/store.mjs, snooze.mjs). Kept in %APPDATA%\Ava\memory.json on
 // this computer only. Facts and upcoming reminders go into Claude's instructions each conversation; reminders fire
 // as a Windows notification plus a card at the cursor.
 import { app } from 'electron';
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export interface Fact { id: string; text: string; at: string }
 export type Repeat = 'daily' | 'weekdays' | 'weekly';
-/** A reminder; with `task` set, Ghostline answers that question at the time instead of just reminding you. */
+/** A reminder; with `task` set, Ava answers that question at the time instead of just reminding you. */
 export interface Reminder { id: string; text: string; due: string; repeat?: Repeat; task?: string }
 /** A saved how-to: steps that worked, reused when the same job comes up. */
 export interface Skill { id: string; name: string; description: string; steps: string; at: string }

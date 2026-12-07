@@ -1,5 +1,5 @@
 // The companion: a small holographic ghost that keeps you company, like Roamies' characters. It sits in the corner
-// above the clock or follows the cursor, never takes clicks, and shows what Ghostline is doing: idle, listening,
+// above the clock or follows the cursor, never takes clicks, and shows what Ava is doing: idle, listening,
 // thinking, talking, using an app, alert (a reminder or an error) and happy (done).
 import { app, BrowserWindow, ipcMain, screen } from 'electron';
 import path from 'node:path';

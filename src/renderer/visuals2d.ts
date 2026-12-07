@@ -429,7 +429,7 @@
           const ev = el('td', 'sc-ev', undefined, tr);
           ev.style.setProperty('--c', toneColor(e.color as Tone, 'teal'));
           el('span', 'sc-title', e.title, ev);
-          if (e.calendar && v.calendars.length + (v.events.some((x) => x.calendar?.startsWith('Ghostline')) ? 1 : 0) > 1) el('span', 'sc-cal', e.calendar, ev);
+          if (e.calendar && v.calendars.length + (v.events.some((x) => x.calendar?.startsWith('Ava')) ? 1 : 0) > 1) el('span', 'sc-cal', e.calendar, ev);
           if (clash.has(r)) { const c = el('span', 'sc-clash', 'OVERLAP', ev); c.title = 'Overlaps another event'; }
           el('td', 'sc-where', e.location ?? '', tr);
           const past = en < new Date();
@@ -439,7 +439,7 @@
       const foot = el('div', 'sc-foot', undefined, root);
       const total = seen.size;
       el('span', '', `${total} event${total === 1 ? '' : 's'} · ${span} day${span === 1 ? '' : 's'}`, foot);
-      if (!v.connected) el('div', 'sc-note', 'No calendars connected yet: showing Ghostline reminders only. Add one in Ghostline → Settings → Calendars.', root);
+      if (!v.connected) el('div', 'sc-note', 'No calendars connected yet: showing Ava reminders only. Add one in Ava → Settings → Calendars.', root);
       for (const p of v.problems) el('div', 'sc-note warn', `Couldn't read ${p}`, root);
       root.querySelector('tr.today')?.scrollIntoView({ block: 'nearest' });
     }

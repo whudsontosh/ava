@@ -1,4 +1,4 @@
-// Windows 11 puts a new tray icon behind the ^ arrow, so the Ghostline button wouldn't sit next to the clock.
+// Windows 11 puts a new tray icon behind the ^ arrow, so the Ava button wouldn't sit next to the clock.
 // There's no API for it; Windows keeps the choice per program under HKCU\Control Panel\NotifyIconSettings\<id>
 // (ExecutablePath, and IsPromoted = 1 to show it on the taskbar). Explorer creates that entry a little after the icon
 // first appears, so this looks for it for a while, promotes it once, and never touches it again (if you hide it
@@ -24,7 +24,7 @@ export function parseEntries(out: string): { key: string; exe: string }[] {
   return list;
 }
 
-/** Windows may store the path with a known-folder GUID in front ({GUID}\Programs\Ghostline\Ghostline.exe). */
+/** Windows may store the path with a known-folder GUID in front ({GUID}\Programs\Ava\Ava.exe). */
 export function matches(stored: string, exePath: string): boolean {
   const a = stored.toLowerCase().replace(/\//g, '\\'), b = exePath.toLowerCase().replace(/\//g, '\\');
   if (a === b) return true;
