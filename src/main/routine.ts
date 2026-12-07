@@ -47,6 +47,9 @@ function load(): Known[] {
   return known!;
 }
 
+/** Events Ava has seen (from schedules and calendar syncs), for Home and heads-ups. */
+export const knownEvents = () => [...load()];
+
 /** Remember events Ava has seen (from any schedule), so it can give a heads-up before them. */
 export function rememberEvents(events: ScheduleEvent[], now = Date.now()) {
   const map = new Map(load().map((e) => [key(e), e]));

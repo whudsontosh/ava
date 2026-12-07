@@ -120,6 +120,8 @@ export interface GhostApi {
   deleteWorkflow(id: string): Promise<WorkflowInfo[]>;
   onWorkflows(cb: () => void): () => void;
   briefingNow(): void;
+  /** Open the Home window. */
+  openHome(): void;
   checkEmail(): void;
   selfTest(): Promise<SelfTestItem[]>;
   hide(): void;
@@ -203,6 +205,40 @@ export interface MapsApi {
 export interface SelfTestItem { name: string; ok: boolean | null; detail: string }
 
 export interface CalendarInfo { id: string; name: string; color: string }
+
+/** One tile in Home's tools section. New tools are added to the list in src/main/home.ts and show up by themselves. */
+export interface HomeTool {
+  id: string; name: string; desc: string; keys?: string;
+  group: 'Ask' | 'Plan' | 'Capture' | 'Automate' | 'System';
+  /** ready = usable now; off = switched off in Settings; soon = in development. */
+  status: 'ready' | 'off' | 'soon';
+}
+export interface HomeEvent { title: string; start: string; end: string; allDay: boolean; location?: string; calendar?: string }
+export interface HomeData {
+  version: string; model: string; speed: string; signedIn: boolean | null; city: string;
+  weather: import('../main/weather').Weather | null; weatherError: string;
+  week: HomeEvent[]; syncedAt: number | null; syncing: boolean; syncError: string;
+  inbox: { unread: number; items: { from: string; subject: string; when: string; needs: string }[]; note?: string } | null;
+  reminders: { id: string; text: string; due: string; repeat?: string; task?: string }[];
+  notes: string[]; maps: MindMapInfo[]; workflows: WorkflowInfo[];
+  history: { q: string; at: string }[]; facts: number; skills: { name: string; description: string }[];
+  tools: HomeTool[];
+  system: { helper: 'ready' | 'off' | 'missing' | 'n/a'; control: boolean; web: boolean; screen: boolean; monitors: string[]; update: UpdateState; briefing: string; headsUp: number; shortcuts: Record<ShortcutName, string> };
+}
+/** The Home window's bridge (window.home). */
+export interface HomeApi {
+  data(): Promise<HomeData>;
+  /** Run a tool or an item action: a tool id, or "workflow:<id>", "map:<id>", "ask:<text>", "selftest". */
+  action(id: string): Promise<SelfTestItem[] | null>;
+  setCity(city: string): Promise<void>;
+  /** Fetch this week's calendar and the inbox through Claude (your Claude account's connections). */
+  sync(): void;
+  refreshWeather(): void;
+  onChanged(cb: () => void): () => void;
+  close(): void;
+  minimize(): void;
+  toggleMaximize(): void;
+}
 
 export interface OverlayApi {
   onOpen(cb: (o: OverlayOpen) => void): () => void;

@@ -139,7 +139,7 @@
   // ---- schedule, mind maps, calendar links ---------------------------------------------------------------------
   $('open-schedule').addEventListener('click', () => g.showSchedule());
   $('check-email').addEventListener('click', () => g.checkEmail());
-  $('briefing-now').addEventListener('click', () => g.briefingNow());
+  $('open-home').addEventListener('click', () => g.openHome());
   async function loadWorkflows() {
     const list = await g.workflows();
     $('wf').replaceChildren(...list.map((w) => {

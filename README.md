@@ -36,6 +36,13 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   doing: listening, thinking, talking, using an app.
 - Keep a **history** of recent answers in the panel.
 
+Home (0.9): the panel's **Home** button (or the tray) opens one window with everything at a glance: a live night
+city with the real weather outside (rain, snow, fog, storms, stars), the clock and day, this week's calendar with
+each day's forecast, the inbox, what's next, reminders, a 7-day forecast, the month, notes, workflows, mind maps,
+recent questions, what Ava knows, her status with a self-test, and every tool, including ones in development. Weather
+comes from Open-Meteo (free, no account; set your city in Home or Settings → Daily). **Sync** reads this week's
+calendar and your inbox through your Claude account (read-only), automatically when it's over two hours old.
+
 Getting more done (0.7):
 
 - **Clipboard actions** (`Ctrl+Alt+C`): copy any text, press the shortcut, and pick Summarize, Rewrite, Fix,
@@ -180,6 +187,8 @@ src/main/overlay.ts     cursor overlay: prompt, area select, voice, screenshots,
 src/main/tools.ts       remember / forget / set_reminder / schedule_task / skills / point_at (+ walkthroughs) / open
 src/main/control.ts     using apps: windows / look / read_window / act, per-app permission, Esc to stop
 src/main/hands.ts       drives ava-hands.exe (UI Automation + SendInput) and ava-ocr.exe (text recognition)
+src/main/home.ts        the Home window: data, tools list, calendar/inbox sync
+src/main/weather.ts     Open-Meteo weather (cached 15 min) and the moon
 src/main/capture.ts     screenshots via Windows' own functions (the monitor under the mouse)
 native/                 C# source of the helpers; native/build.ps1 compiles them on GitHub's Windows runners
 src/main/companion.ts   the animated companion window

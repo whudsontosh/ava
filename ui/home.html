@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ava · Home</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="home.css" />
+</head>
+<body>
+  <header class="bar">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>AVA <b>HOME</b></h1>
+    <span class="today" id="today"></span>
+    <span class="chips" id="chips"></span>
+    <span class="win">
+      <button id="w-min" title="Minimise" aria-label="Minimise">—</button>
+      <button id="w-max" title="Maximise" aria-label="Maximise">▢</button>
+      <button id="w-close" class="close" title="Close" aria-label="Close">✕</button>
+    </span>
+  </header>
+
+  <main class="page">
+    <!-- The city window: clock and the weather outside, drawn as the night city -->
+    <section class="city" id="city" aria-label="Time and weather">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div class="city-shade" aria-hidden="true"></div>
+      <div class="clock">
+        <div class="time"><span id="hhmm">--:--</span><small><span id="ss">--</span><em id="ampm"></em></small></div>
+        <div class="date" id="date"></div>
+        <div class="daybar" title="How much of today has gone"><i id="daybar"></i></div>
+        <div class="dayline" id="dayline"></div>
+        <div class="next" id="next"></div>
+      </div>
+      <div class="now" id="now">
+        <div class="place" id="place"></div>
+        <div class="temp"><span id="temp">--</span><sup>°</sup></div>
+        <div class="cond" id="cond"></div>
+        <dl class="facts" id="wfacts"></dl>
+        <form class="cityform" id="cityform" hidden>
+          <label for="city-input">Your city, for the weather</label>
+          <div><input id="city-input" placeholder="e.g. Edmonton, AB" spellcheck="false" /><button>SHOW WEATHER</button></div>
+          <p class="err" id="werr"></p>
+        </form>
+      </div>
+      <ol class="hours" id="hours" aria-label="Next 24 hours"></ol>
+    </section>
+
+    <aside class="side">
+      <section class="box upnext">
+        <h2>NEXT UP</h2>
+        <div class="countdown" id="countdown"></div>
+        <ul class="rows" id="reminders"></ul>
+      </section>
+      <section class="box inbox">
+        <h2>INBOX <button class="mini" id="sync" title="Read this week's calendar and your inbox through your Claude account">SYNC</button></h2>
+        <div class="unread"><b id="unread">–</b><span id="unread-label">unread</span></div>
+        <ul class="rows mail" id="mail"></ul>
+        <p class="hint" id="synced"></p>
+      </section>
+      <form class="box askbox" id="ask">
+        <h2>ASK AVA</h2>
+        <div><span aria-hidden="true">›</span><input id="ask-text" placeholder="Anything. The answer appears on screen." spellcheck="true" /></div>
+      </form>
+    </aside>
+
+    <section class="box week" aria-label="This week">
+      <h2>THIS WEEK <span class="h2note" id="weeknote"></span></h2>
+      <div class="days" id="days"></div>
+    </section>
+
+    <section class="grid">
+      <section class="box forecast"><h2>7 DAYS</h2><ol id="forecast"></ol></section>
+      <section class="box month"><h2 id="month-title">MONTH</h2><div class="cal" id="cal"></div><p class="moon" id="moon"></p></section>
+      <section class="box notes"><h2>NOTES <button class="mini" data-act="note">+ NOTE</button></h2><ul class="rows" id="notes"></ul></section>
+      <section class="box flows"><h2>WORKFLOWS</h2><ul class="rows" id="flows"></ul></section>
+      <section class="box maps"><h2>MIND MAPS <button class="mini" data-act="maps">OPEN</button></h2><ul class="rows" id="maps"></ul></section>
+      <section class="box recent"><h2>RECENT QUESTIONS</h2><ul class="rows" id="recent"></ul></section>
+      <section class="box system"><h2>SYSTEM <button class="mini" id="selftest">SELF-TEST</button></h2><dl id="sys"></dl><ul class="rows test" id="test" hidden></ul></section>
+      <section class="box memory"><h2>WHAT AVA KNOWS</h2><div id="memory"></div></section>
+    </section>
+
+    <section class="box tools" aria-label="Tools">
+      <h2>TOOLS <span class="h2note">Everything Ava can do. New tools appear here.</span></h2>
+      <div id="tools"></div>
+    </section>
+
+    <footer class="credit">Weather from <span>Open-Meteo</span> (CC BY 4.0). Calendar and email through your Claude account, read-only.</footer>
+  </main>
+  <script src="../dist/ui/renderer/home.js"></script>
+</body>
+</html>

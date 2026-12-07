@@ -8,6 +8,7 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notific
 import path from 'node:path';
 import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
+import { openHome, setupHome } from './home';
 import { deleteWorkflow, describeStep, listWorkflows, onWorkflowsChange } from './workflows';
 import type { AppInfo, AuthStatus, PanelSettings, ShortcutName } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
@@ -16,7 +17,7 @@ import { forget, listMemory, onMemoryChange } from './memory';
 import { addCalendar, listCalendars, removeCalendar } from './calendar';
 import { openMindmaps, setupMindmaps } from './mindmapWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
-import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, showCard, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { warmHands } from './hands';
 import { applyCompanion, setupCompanion } from './companion';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
@@ -66,6 +67,25 @@ function start() {
   createTray();
   setupOverlay({ openPanel: () => showPanel() });
   setupMindmaps();
+  setupHome({
+    ask: (text) => { if (text) void askFromPanel(text); else void openAtCursor(); },
+    area: () => void openAreaSelect(),
+    talk: () => showCard('Hold Ctrl + Alt, speak, then let go. Your words appear as a question.', 'Ava', undefined, false, 'TALK'),
+    web: () => void openAtCursor(),
+    schedule: () => showScheduleNow(),
+    briefing: () => runBriefingNow(),
+    email: () => triageInbox(),
+    remind: () => void openAtCursor({ text: 'Remind me to ' }),
+    note: () => void openNotePrompt(),
+    clipboard: () => void openClipboardPrompt(),
+    maps: () => openMindmaps(),
+    map: (id) => openMindmaps(id),
+    apps: () => { if (getSettings().allowControl) void openAtCursor(); else showPanel(); },
+    screentext: () => void openAtCursor(),
+    workflow: (id) => { if (id) void runWorkflowFromUi(id); },
+    workflows: () => void openAtCursor({ text: 'Save a workflow that ' }),
+    settings: () => showPanel(),
+  });
   setupCompanion();
   registerShortcuts();
   startKeys();
@@ -356,6 +376,7 @@ function wireIpc() {
   ipcMain.on('wf:run', (_e, id: unknown) => { hidePanel(); setTimeout(() => void runWorkflowFromUi(String(id)), 250); });
   ipcMain.handle('wf:delete', (_e, id: unknown) => { deleteWorkflow(String(id)); return wfInfo(); });
   ipcMain.on('briefing:now', () => { hidePanel(); runBriefingNow(); });
+  ipcMain.on('home:open', () => { hidePanel(); openHome(); });
   ipcMain.on('email:check', () => { hidePanel(); triageInbox(); });
   ipcMain.handle('selftest:run', () => runSelfTest());
   ipcMain.handle('history:list', () => listHistory());
