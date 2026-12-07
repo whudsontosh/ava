@@ -8,6 +8,7 @@ import { cursorTest, handsAvailable, ocrCheck, screenInfo, shot, speechCheck } f
 import { getSettings } from './settings';
 import { logPath, recentLog } from './log';
 import { lastShotHow } from './overlay';
+import { captureRect, cursorPhysical, monitorAt } from './capture';
 
 const item = (name: string, ok: boolean | null, detail: string): SelfTestItem => ({ name, ok, detail });
 
@@ -28,12 +29,30 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
     return out;
   }
 
+  // Screenshots (inside Ava): which monitor Windows says the mouse is on, and whether it can be captured.
+  try {
+    const c = cursorPhysical();
+    const mon = c ? monitorAt(c) : null;
+    const cap = mon ? captureRect({ x: mon.x, y: mon.y, w: Math.min(64, mon.w), h: Math.min(64, mon.h) }) : null;
+    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const ew = Math.round(d.bounds.width * d.scaleFactor), eh = Math.round(d.bounds.height * d.scaleFactor);
+    const agree = !!mon && Math.abs(mon.w - ew) <= 2 && Math.abs(mon.h - eh) <= 2;
+    out.push(item('Screenshots of the screen you\'re on', !!(mon && cap) && agree,
+      mon ? `Windows: mouse at ${c!.x},${c!.y}, on the ${mon.w}×${mon.h} monitor at ${mon.x},${mon.y}${cap ? ', captured fine' : ', but capturing it failed'}. Ava's windows: the ${ew}×${eh} monitor (${Math.round(d.scaleFactor * 100)}%).${agree ? '' : ' These disagree: send this line to Claude.'}`
+        : 'Couldn\'t ask Windows where the mouse is.'));
+  } catch (e) { out.push(item('Screenshots of the screen you\'re on', false, e instanceof Error ? e.message : String(e))); }
+  out.push(item('Last screenshot taken', /^(Windows|helper)/.test(lastShotHow) ? true : lastShotHow === 'none yet' ? null : false, lastShotHow));
+
   // The helper: starts, sees real pixels.
   try {
     const s = await screenInfo();
     out.push(item('Windows helper', s.awareness === 2, s.awareness === 2 ? 'Running, using real screen pixels.' : `Running, but Windows reports DPI mode ${s.awareness} (should be 2): clicks may land off on scaled screens.`));
   } catch (e) {
-    out.push(item('Windows helper', false, `Didn't start: ${e instanceof Error ? e.message : String(e)}. App control, screenshots and text reading need it.`));
+    const msg = e instanceof Error ? e.message : String(e);
+    const av = /malicious|antivirus|blocked/i.test(msg);
+    out.push(item('Windows helper', false, av ? 'Blocked by your antivirus (Windows Security). App control, text reading and workflows need it; screenshots don\'t.' : `Didn't start: ${msg}. App control, text reading and workflows need it.`));
+    const problems = recentLog(30).filter((l) => /fail|differs|exited|couldn't|empty/i.test(l)).slice(-4);
+    if (problems.length) out.push(item('Recent problems', false, problems.map((l) => l.slice(11, 19) + ' ' + l.slice(25)).join(' · ') + ` (full log: ${logPath()})`));
     return out;
   }
 
@@ -52,7 +71,6 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
       `Ava's windows think it's the ${Math.round(d.bounds.width * k)}×${Math.round(d.bounds.height * k)} monitor at ${o.x},${o.y} (${Math.round(k * 100)}%). Monitors: ${all}.` +
       (same ? '' : ' These disagree: send this line to Claude.')));
     fs.promises.unlink(r.file).catch(() => {});
-    out.push(item('Last screenshot taken', /^helper/.test(lastShotHow) ? true : lastShotHow === 'none yet' ? null : false, lastShotHow));
   } catch (e) { out.push(item('Screenshot', false, e instanceof Error ? e.message : String(e))); }
 
   // Mouse: put it at the middle of this monitor; Windows and Electron must both agree where it is.

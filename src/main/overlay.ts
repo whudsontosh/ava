@@ -20,6 +20,7 @@ import { handsAvailable, setCaptureGuard, shot as handsShot, warmHands } from '.
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
 import { saveNote } from './notes';
+import { captureAvailable, captureRect, monitorAt, mouseMonitor } from './capture';
 import { log } from './log';
 import { mcpRule } from './permissions';
 import { briefingNow, rememberEvents, startRoutine } from './routine';
@@ -460,6 +461,27 @@ export let lastShotHow = 'none yet';
  * display scaling can't make it capture another screen.
  */
 async function grab(display: Display, edge: number, byMouse = false): Promise<NativeImage | null> {
+  // 1. Inside Ava with Windows' own functions: the monitor comes from Windows' real cursor position.
+  if (captureAvailable()) {
+    try {
+      const pb = physicalBounds(display);
+      const mon = byMouse ? mouseMonitor() : monitorAt({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2 });
+      const cap = mon ? captureRect(mon) : null;
+      if (mon && cap) {
+        let img = nativeImage.createFromBitmap(cap.bgra, { width: cap.width, height: cap.height, scaleFactor: 1 });
+        const k = edge ? fitScale(cap.width, cap.height, edge) : 1;
+        if (k < 1) img = img.resize({ width: Math.max(1, Math.round(cap.width * k)), height: Math.max(1, Math.round(cap.height * k)), quality: 'better' });
+        if (!img.isEmpty()) {
+          grabbedBounds.set(display.id, mon);
+          lastShotHow = `Windows, ${byMouse ? 'monitor under the mouse' : 'by position'}: ${mon.w}x${mon.h} at ${mon.x},${mon.y}`;
+          if (Math.abs(Math.round(display.bounds.width * display.scaleFactor) - mon.w) > 2) log('screenshot: mouse monitor', mon, 'differs from Electron display', display.id, display.bounds, display.scaleFactor);
+          return img;
+        }
+      }
+      log('screenshot: Windows capture returned nothing', mon);
+    } catch (e) { log('screenshot: Windows capture failed:', e); }
+  }
+  // 2. The helper (if antivirus lets it run).
   if (handsAvailable()) {
     try {
       const pb = physicalBounds(display);
