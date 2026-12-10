@@ -43,6 +43,27 @@ recent questions, what Ava knows, her status with a self-test, and every tool, i
 comes from Open-Meteo (free, no account; set your city in Home or Settings → Daily). **Sync** reads this week's
 calendar and your inbox through your Claude account (read-only), automatically when it's over two hours old.
 
+Ava on your phone (1.0): Settings → **Phone** links an Android phone to Ava, from anywhere (home Wi-Fi or mobile
+data). It shows your Home (weather, today, inbox, the week, reminders, the forecast, notes), lets you ask Ava from the
+phone (answers with visuals, and Ava's "Allow?" questions appear there to answer), sends **notifications** (reminders,
+meeting heads-ups, the morning briefing, answers that finish while the app is closed), and has a **PC** tab: see your
+screen, run workflows, open a link on the PC, get or set the PC clipboard, and lock the PC. **Files** go both ways:
+send photos and files from the phone into `%USERPROFILE%\Ava Share\From phone`, and download what's in Ava Share,
+including anything you ask Ava on the PC to "send to my phone".
+
+Setting it up takes three steps, shown in Settings → Phone:
+
+1. Install [Tailscale](https://tailscale.com/download) (free) on the PC and the phone, and sign in to both with the
+   same account. It's a private network between your own devices: nothing is opened to the internet.
+2. Press **Set up address**. Ava runs `tailscale serve`, which gives it an HTTPS address like
+   `https://your-pc.your-tailnet.ts.net` that only your devices can reach. The first time, Tailscale may ask you to
+   turn on HTTPS for your network; a page opens for that.
+3. Press **Pair a phone** and scan the code with the phone's camera. In Chrome, choose **Add to Home screen** (or
+   *Install app*) so Ava opens like an app, then tap **Turn on** for notifications.
+
+Each phone gets its own key (only a hash of it is kept on the PC); unpair it in Settings → Phone. The PC has to be on
+and Ava running.
+
 Getting more done (0.7):
 
 - **Clipboard actions** (`Ctrl+Alt+C`): copy any text, press the shortcut, and pick Summarize, Rewrite, Fix,
@@ -189,6 +210,10 @@ src/main/control.ts     using apps: windows / look / read_window / act, per-app 
 src/main/hands.ts       drives ava-hands.exe (UI Automation + SendInput) and ava-ocr.exe (text recognition)
 src/main/home.ts        the Home window: data, tools list, calendar/inbox sync
 src/main/weather.ts     Open-Meteo weather (cached 15 min) and the moon
+src/main/phone.ts       the phone app's server (127.0.0.1 only): pairing, API, live events, the phone's conversation
+src/main/phonePush.ts   paired phones, notifications (Web Push), the Ava Share folder, send_to_phone
+src/main/tailscale.ts   finds Tailscale, reads its status, runs `tailscale serve`
+src/renderer/phone.ts   the phone app (ui/phone.html, phone.css, phone-sw.js)
 src/main/capture.ts     screenshots via Windows' own functions (the monitor under the mouse)
 native/                 C# source of the helpers; native/build.ps1 compiles them on GitHub's Windows runners
 src/main/companion.ts   the animated companion window
@@ -257,6 +282,10 @@ should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `-
 - Memory stays in `%APPDATA%\Ava\memory.json` on this PC; forget anything from the Memory tab.
 - Voice is transcribed locally by Windows; the recording is deleted straight after.
 - Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
+- The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only).
+  Pairing codes work once, for 10 minutes. Every request needs the phone's key; keys are stored hashed and can be
+  revoked. Uploads only go into Ava Share\From phone (2 GB cap, never overwriting), downloads only come from Ava
+  Share, and the phone's questions follow the same asks-first rules as on the PC, with the Allow? cards on the phone.
 - Pages run sandboxed with `contextIsolation` and a strict Content-Security-Policy; no remote code, styles or fonts.
 - Model text is HTML-escaped; only https links are clickable and they open in your browser.
 - Claude Code runs with its built-in tools (files, shell, web) switched off, in an empty folder of its own, ignoring

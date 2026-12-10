@@ -346,6 +346,74 @@
   });
   g.onUpdate(showUpdate);
 
+  // ---- phone ------------------------------------------------------------------------------------------------------
+  let qrTimer = 0;
+  function showPhone(p: import('../shared/api').PhoneState) {
+    $<HTMLInputElement>('ph-on').checked = p.on;
+    $<HTMLInputElement>('ph-notify').checked = p.notify;
+    const ts = p.tailscale;
+    $('ph-steps').hidden = !p.on;
+    $('ph-more').hidden = !p.on || !p.devices.length;
+    const s1 = ts.installed && ts.running, s2 = s1 && ts.serving;
+    $('ph-s1').classList.toggle('done', s1);
+    $('ph-s2').classList.toggle('done', s2);
+    $('ph-s2').setAttribute('aria-disabled', String(!s1));
+    $('ph-s3').setAttribute('aria-disabled', String(!s2 || !p.up));
+    const st = $('ph-state');
+    st.className = 'state';
+    if (!p.on) st.textContent = '';
+    else if (!p.up) st.textContent = `AVA COULD NOT START ITS PHONE SERVER ON PORT ${p.port}. ANOTHER APP MAY BE USING IT.`;
+    else if (!s1) st.textContent = (ts.message || 'TAILSCALE IS NOT RUNNING').toUpperCase();
+    else if (!s2) st.textContent = 'TAILSCALE IS ON. NEXT, SET UP THE ADDRESS.';
+    else { st.className = 'state ok'; st.textContent = ts.url.replace('https://', '').toUpperCase(); }
+    $('ph-devices').replaceChildren(...(p.on ? p.devices : []).map((d) => {
+      const li = document.createElement('li');
+      if (d.connected) li.className = 'live';
+      const t = document.createElement('span'); t.className = 'what'; t.textContent = d.name;
+      const sm = document.createElement('small');
+      sm.textContent = `${d.connected ? 'Connected now' : d.lastSeen ? `Last seen ${new Date(d.lastSeen).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Paired'}${d.push ? ' · notifications on' : ''}`;
+      t.append(sm);
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Unpair'; x.setAttribute('aria-label', `Unpair ${d.name}`);
+      x.addEventListener('click', async () => showPhone(await g.phoneRemove(d.id)));
+      li.append(t, x);
+      return li;
+    }));
+  }
+  const loadPhone = async () => showPhone(await g.phone());
+  $<HTMLInputElement>('ph-on').addEventListener('change', async (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    if (!on) { $('ph-qr').hidden = true; }
+    showPhone(await g.phoneSet('on', on));
+  });
+  $<HTMLInputElement>('ph-notify').addEventListener('change', async (e) => showPhone(await g.phoneSet('notify', (e.target as HTMLInputElement).checked)));
+  $('ph-get').addEventListener('click', () => window.open('https://tailscale.com/download/windows'));
+  $('ph-serve').addEventListener('click', async () => {
+    const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'SETTING UP THE ADDRESS';
+    const r = await g.phoneServe();
+    showPhone(r);
+    if (!r.tailscale.serving && r.tailscale.loginUrl) {
+      st.className = 'state'; st.textContent = 'TAILSCALE NEEDS HTTPS TURNED ON FOR YOUR NETWORK. A PAGE OPENED: ENABLE IT, THEN PRESS SET UP ADDRESS AGAIN.';
+      window.open(r.tailscale.loginUrl);
+    } else if (!r.tailscale.serving) { st.className = 'state'; st.textContent = (r.output || r.tailscale.message || 'TAILSCALE DID NOT SET IT UP.').slice(0, 300).toUpperCase(); }
+  });
+  $('ph-pair').addEventListener('click', async () => {
+    const r = await g.phonePair();
+    if ('error' in r) { $('ph-state').className = 'state'; $('ph-state').textContent = r.error.toUpperCase(); return; }
+    $<HTMLImageElement>('ph-qr-img').src = r.qr;
+    $('ph-qr-note').textContent = 'Scan with your phone camera. This code works once, for 10 minutes.';
+    $('ph-qr').hidden = false;
+    clearTimeout(qrTimer);
+    qrTimer = window.setTimeout(() => { $('ph-qr').hidden = true; }, r.until - Date.now());
+  });
+  $('ph-test').addEventListener('click', async () => { await g.phoneTest(); $('ph-state').textContent = 'TEST SENT. IT SHOULD ARRIVE IN A FEW SECONDS.'; });
+  $('ph-folder').addEventListener('click', () => g.phoneFolder());
+  g.onPhone(async () => {
+    const p = await g.phone();
+    // A new phone just paired: the code is used up.
+    if (p.devices.length > $('ph-devices').childElementCount) $('ph-qr').hidden = true;
+    showPhone(p);
+  });
+
   // ---- startup / each open --------------------------------------------------------------------------------------
   async function refresh() {
     const [info, s, u] = await Promise.all([g.info(), g.settings(), g.updateState()]);
@@ -355,7 +423,7 @@
     showUpdate(u);
     showMcp(await g.mcpList());
     showCals(await g.calendars());
-    await Promise.all([loadAuth(), loadMemory()]);
+    await Promise.all([loadAuth(), loadMemory(), loadPhone()]);
   }
   g.onShown(() => {
     const shell = $('shell');

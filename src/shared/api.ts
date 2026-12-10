@@ -130,6 +130,28 @@ export interface GhostApi {
   onShown(cb: () => void): () => void;
   /** Fired when the account changes (sign in or out elsewhere, an answer said the sign-in expired). */
   onAuth(cb: () => void): () => void;
+  /** Ava on your phone (Settings → Phone). */
+  phone(): Promise<PhoneState>;
+  phoneSet(key: 'on' | 'notify', value: boolean): Promise<PhoneState>;
+  /** Run "tailscale serve" so the phone has an HTTPS address. */
+  phoneServe(): Promise<PhoneState & { output?: string }>;
+  /** A one-time pairing link and its QR code. */
+  phonePair(): Promise<{ url: string; qr: string; until: number } | { error: string }>;
+  phoneRemove(id: string): Promise<PhoneState>;
+  phoneTest(): Promise<void>;
+  phoneFolder(): void;
+  onPhone(cb: () => void): () => void;
+}
+
+export interface PhoneState {
+  on: boolean;
+  notify: boolean;
+  /** Ava's phone server is listening (on 127.0.0.1 only). */
+  up: boolean;
+  port: number;
+  tailscale: { installed: boolean; running: boolean; dnsName: string; serving: boolean; url: string; message: string; loginUrl?: string };
+  devices: { id: string; name: string; created: number; lastSeen: number; push: boolean; connected: boolean }[];
+  folder: string;
 }
 
 /** A ring drawn on the real screen (overlay pixels). */

@@ -48,6 +48,8 @@ function tools(): HomeTool[] {
     { id: 'apps', name: 'Use my apps', desc: 'Ava clicks, types and drags in your apps (asks first, Esc stops).', group: 'Automate', status: s.allowControl && handsAvailable() ? 'ready' : 'off' },
     { id: 'screentext', name: 'Read text on screen', desc: 'Finds and clicks things by the words you see.', group: 'Automate', status: handsAvailable() ? 'ready' : 'off' },
     { id: 'workflows', name: 'Workflows', desc: 'Routines replayed in one click; ask Ava to save one.', group: 'Automate', status: 'ready' },
+    { id: 'phone', name: 'Ava on my phone', desc: 'Home, questions, notifications, files and PC controls on your Android phone, from anywhere.', group: 'System', status: s.phoneOn ? 'ready' : 'off' },
+    { id: 'sharefolder', name: 'Phone files', desc: 'The Ava Share folder: what you sent from your phone, and what Ava sent to it.', group: 'System', status: s.phoneOn ? 'ready' : 'off' },
     { id: 'selftest', name: 'Self-test', desc: 'Checks sign-in, screenshots, mouse, text reading and speech.', group: 'System', status: 'ready' },
     { id: 'settings', name: 'Settings', desc: 'Account, speed, voice, shortcuts, daily.', keys: s.hotkey ? k(s.hotkey) : undefined, group: 'System', status: 'ready' },
     // In development

@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatEvent, OverlayEvent, OverlayOpen } from '../shared/api';
-import { accountReady, Agent, type Screenshot } from './agent';
+import { accountReady, Agent, type Screenshot, type ToolHandler } from './agent';
 import { addHistory } from './history';
 import { memoryPrompt, startReminderClock } from './memory';
 import { sdkServers } from './mcp';
@@ -20,6 +20,7 @@ import { handsAvailable, setCaptureGuard, warmHands } from './hands';
 import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
 import { saveNote } from './notes';
+import { notifyPhone, sendToPhoneTool } from './phonePush';
 import { captureAvailable, captureRect, monitorAt, mouseMonitor } from './capture';
 import { log } from './log';
 import { mcpRule } from './permissions';
@@ -82,6 +83,9 @@ const event = (e: OverlayEvent) => {
 };
 let actingNow = false;
 
+/** Ava's system prompt (also used by the phone's conversation). */
+export const systemPromptText = () => systemPrompt();
+
 function systemPrompt(): string {
   const mem = memoryPrompt();
   return [
@@ -107,14 +111,26 @@ function systemPrompt(): string {
 export const overlayAgent = new Agent(chat, {
   system: systemPrompt,
   builtinTools: () => (getSettings().webSearch ? ['WebSearch', 'WebFetch'] : []),
-  tools: [
+  tools: avaTools(chat, toolContext()),
+  mcpServers: sdkServers,
+  // Your MCP servers: asked once per server per conversation.
+  allowMcp: makeAllowMcp((t, d) => askUser(t, d), allowedApps),
+});
+
+
+/**
+ * Ava's own tools, for a conversation that shows its output through `out` (the overlay, or the phone) and asks its
+ * questions through ctx.confirm.
+ */
+export function avaTools(out: (e: ChatEvent) => void, ctx: ToolContext): ToolHandler[] {
+  return [
     {
       name: SHOW_VISUALS_NAME,
       description: SHOW_VISUALS_DESCRIPTION,
       shape: showVisualsShape,
       run(input, id) {
         const { visuals, problems } = checkVisuals(input);
-        if (visuals.length) chat({ type: 'visuals', id, visuals });
+        if (visuals.length) out({ type: 'visuals', id, visuals });
         if (!visuals.length) return { text: `Nothing was drawn: ${problems.join('; ')}`, isError: true };
         return { text: `Drawn ${visuals.length} visual(s) beside the cursor.${problems.length ? ` Skipped: ${problems.join('; ')}` : ''} Now give your short answer without repeating them.` };
       },
@@ -133,7 +149,7 @@ export const overlayAgent = new Agent(chat, {
         const extra = (i.events ?? []).slice(0, 300).map((e) => ({ title: String(e.title ?? '').slice(0, 140), start: e.start, end: e.end ?? e.start, allDay: !!e.all_day, location: e.location?.slice(0, 120), calendar: e.calendar?.slice(0, 40) }));
         const data = await getSchedule(i.from, i.to, extra);
         rememberEvents(data.events);
-        chat({ type: 'visuals', id, visuals: [{ kind: 'schedule', title: (i.title ?? '').slice(0, 80) || undefined, ...data }] });
+        out({ type: 'visuals', id, visuals: [{ kind: 'schedule', title: (i.title ?? '').slice(0, 80) || undefined, ...data }] });
         const fmt = (e: (typeof data.events)[number]) => {
           const s = new Date(e.start), en = new Date(e.end);
           const day = s.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -235,7 +251,7 @@ Steps: {do: open, target: url | app name | file/folder path} · {do: wait, ms} �
         const wf = findWorkflow(i.name ?? '');
         if (!wf) return { text: `No workflow called "${i.name ?? ''}". Use list.`, isError: true };
         if (i.action === 'delete') { deleteWorkflow(wf.id); return { text: `Deleted "${wf.name}".` }; }
-        return { text: await runWorkflow(wf) };
+        return { text: await runWorkflow(wf, { confirm: ctx.confirm }) };
       },
     },
     {
@@ -249,28 +265,30 @@ Steps: {do: open, target: url | app name | file/folder path} · {do: wait, ms} �
         return { text: `Copied ${t.length} characters to the clipboard.` };
       },
     },
-    ...makeTools(toolContext()),
-    ...makeControlTools(toolContext()),
-  ],
-  mcpServers: sdkServers,
-  // Your MCP servers: asked once per server per conversation.
-  async allowMcp(server, tool) {
+    ...makeTools(ctx),
+    ...makeControlTools(ctx),
+    sendToPhoneTool,
+  ];
+}
+
+/** Which tools from connected services may run (see permissions.ts), asking through `ask`. */
+export function makeAllowMcp(ask: (title: string, detail: string) => Promise<boolean>, allowed: Set<string>) {
+  return async (server: string, tool: string): Promise<boolean> => {
     const key = `mcp:${server.toLowerCase()}`;
     const name = server.replace(/^claude_ai_/i, '').replace(/_/g, ' ');
     const action = tool.replace(/_/g, ' ');
     const verdict = mcpRule(server, tool);
     if (verdict === 'allow') return true;
     // Sending, forwarding, replying and deleting are confirmed every single time, never for the whole conversation.
-    if (verdict === 'every-time') return askUser(`${name}: ${action}?`, `Claude wants to ${action} with your ${name} connection. This one is asked every time.`);
-    if (allowedApps.has(key)) return true;
-    const yes = await askUser(`Let Ava use ${name}?`, `Claude wants to use "${action}" from your ${name} connection. Allowed until this conversation ends.`);
-    if (yes) allowedApps.add(key);
+    if (verdict === 'every-time') return ask(`${name}: ${action}?`, `Claude wants to ${action} with your ${name} connection. This one is asked every time.`);
+    if (allowed.has(key)) return true;
+    const yes = await ask(`Let Ava use ${name}?`, `Claude wants to use "${action}" from your ${name} connection. Allowed until this conversation ends.`);
+    if (yes) allowed.add(key);
     return yes;
-  },
-});
+  };
+}
 
-
-function toolContext(): ToolContext {
+export function toolContext(): ToolContext {
   return {
     event,
     confirm: askUser,
@@ -674,14 +692,14 @@ let workflowBusy = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Run a saved workflow step by step (no Claude). Asks first; Esc stops it. Returns what happened. */
-export async function runWorkflow(wf: Workflow, opts: { ask?: boolean } = {}): Promise<string> {
+export async function runWorkflow(wf: Workflow, opts: { ask?: boolean; confirm?: (title: string, detail: string) => Promise<boolean> } = {}): Promise<string> {
   if (workflowBusy) return 'Another workflow is running.';
   const needsHands = wf.steps.some((st) => st.do !== 'open' && st.do !== 'wait');
   if (needsHands && !handsAvailable()) return 'Workflows that click and type only run on Windows.';
   if (needsHands && !getSettings().allowControl) return 'Turn on "Control apps" in Ava\'s Settings to run workflows that click and type.';
   if (opts.ask !== false) {
     const summary = wf.steps.map(describeStep).join(' · ');
-    if (!(await askUser(`Run "${wf.name}"?`, summary.length > 300 ? summary.slice(0, 300) + '…' : summary))) return 'Not run (you said no).';
+    if (!(await (opts.confirm ?? askUser)(`Run "${wf.name}"?`, summary.length > 300 ? summary.slice(0, 300) + '…' : summary))) return 'Not run (you said no).';
   }
   workflowBusy = true;
   stoppedFlag = false;
@@ -743,7 +761,7 @@ export async function runWorkflowFromUi(id: string) {
 
 /** A Windows notification plus a small card at the top right (reminders, heads-ups, saved notes). */
 export function showCard(text: string, title = 'Ava', id = `c${Date.now()}`, notify = true, kind = 'REMINDER') {
-  if (notify) new Notification({ title, body: text }).show();
+  if (notify) { new Notification({ title, body: text }).show(); void notifyPhone(title, text, { tag: kind.toLowerCase() }); }
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   if (!ensureWindow().isVisible()) onDisplay(display);
   hasContent = true;
@@ -866,7 +884,7 @@ export function setupOverlay(opts: { openPanel: () => void }) {
 
   // Morning briefing and heads-ups before events.
   startRoutine({
-    briefing: (prompt) => { new Notification({ title: 'Ava', body: 'Good morning — here\'s your day.' }).show(); void askFromPanel('Morning briefing', prompt); },
+    briefing: (prompt) => { new Notification({ title: 'Ava', body: 'Good morning — here\'s your day.' }).show(); void notifyPhone('Good morning', 'Your day is on Home: weather, schedule and inbox.', { url: '/#home', tag: 'briefing' }); void askFromPanel('Morning briefing', prompt); },
     headsUp: (text) => showCard(text, 'Ava · coming up', undefined, true, 'COMING UP'),
   });
 

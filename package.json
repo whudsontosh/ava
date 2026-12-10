@@ -1,7 +1,7 @@
 {
   "name": "ava-desktop",
   "productName": "Ava",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "A Windows desktop AI companion powered by Claude.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
@@ -12,7 +12,7 @@
     "dev": "npm run build && electron . --dev",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
-    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs && node test/rename.test.cjs && node test/textfind.test.cjs && node test/productivity.test.cjs",
+    "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs && node test/rename.test.cjs && node test/textfind.test.cjs && node test/productivity.test.cjs && node test/phone.test.cjs",
     "release": "npm version patch -m \"Release v%s\" && git push --follow-tags"
   },
   "build": {
@@ -85,10 +85,14 @@
     "electron-updater": "^6.8.11",
     "ical.js": "^2.2.1",
     "koffi": "^3.4.0",
+    "qrcode": "^1.5.4",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "@types/web-push": "^3.6.4",
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#04080b" />
+  <title>Ava</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/ui/theme.css" />
+  <link rel="stylesheet" href="/ui/visuals.css" />
+  <link rel="stylesheet" href="/ui/phone.css" />
+</head>
+<body>
+  <!-- Not paired yet -->
+  <section class="pair" id="pair" hidden>
+    <div class="pair-mark" aria-hidden="true"></div>
+    <h1>AVA</h1>
+    <p id="pair-text">To use Ava on this phone, open Ava on your PC, go to <b>Settings → Phone</b>, press <b>Pair a phone</b> and scan the code with this phone's camera.</p>
+    <form id="pair-form" hidden>
+      <label for="pair-name">Name this phone</label>
+      <input id="pair-name" value="Android phone" maxlength="40" />
+      <button>PAIR WITH MY PC</button>
+      <p class="err" id="pair-err"></p>
+    </form>
+  </section>
+
+  <div class="app" id="app" hidden>
+    <header class="top">
+      <span class="dot" id="dot" title="Connection to your PC"></span>
+      <h1>AVA <b id="pc"></b></h1>
+      <span class="clock" id="clock"></span>
+    </header>
+
+    <main>
+      <!-- HOME -->
+      <section class="tab" id="tab-home" data-tab="home">
+        <div class="hero" id="hero">
+          <div class="h-time" id="h-time"></div>
+          <div class="h-wx"><span id="h-temp"></span><span id="h-cond"></span></div>
+          <div class="h-next" id="h-next"></div>
+        </div>
+        <div class="notice" id="notif-cta" hidden>
+          <span>Get reminders, heads-ups and answers as notifications.</span>
+          <button id="notif-on">TURN ON</button>
+        </div>
+        <section class="card"><h2>TODAY</h2><ul class="list" id="today"></ul></section>
+        <section class="card"><h2>INBOX <button class="mini" id="sync">SYNC</button></h2><div class="big"><b id="unread">–</b> <span id="unread-l">unread</span></div><ul class="list" id="mail"></ul><p class="hint" id="synced"></p></section>
+        <section class="card"><h2>THIS WEEK</h2><div id="week"></div></section>
+        <section class="card"><h2>REMINDERS</h2><ul class="list" id="rems"></ul></section>
+        <section class="card"><h2>FORECAST</h2><ol class="fc" id="fc"></ol><p class="hint">Weather from Open-Meteo (CC BY 4.0)</p></section>
+        <section class="card">
+          <h2>NOTES</h2>
+          <form class="inline" id="note-form"><input id="note-text" placeholder="Quick note…" maxlength="120" /><button>SAVE</button></form>
+          <ul class="list" id="notes"></ul>
+        </section>
+      </section>
+
+      <!-- ASK -->
+      <section class="tab chat" id="tab-ask" data-tab="ask" hidden>
+        <div class="log" id="log">
+          <p class="hello">Ask anything. Ava can use your PC while you're away, and asks you here first.</p>
+        </div>
+        <div class="status" id="status" hidden></div>
+        <form class="ask" id="ask-form">
+          <textarea id="ask-text" rows="1" placeholder="Ask Ava…"></textarea>
+          <button type="button" class="ghost" id="ask-new" title="New conversation">NEW</button>
+          <button id="ask-send" title="Send">SEND</button>
+        </form>
+      </section>
+
+      <!-- PC -->
+      <section class="tab" id="tab-pc" data-tab="pc" hidden>
+        <section class="card">
+          <h2>SCREEN <button class="mini" id="shot-btn">REFRESH</button></h2>
+          <button class="shot" id="shot-wrap" title="Open full size"><img id="shot" alt="Your PC's screen" /><span id="shot-hint">Tap refresh to see your PC's screen.</span></button>
+        </section>
+        <section class="card">
+          <h2>WORKFLOWS</h2>
+          <ul class="list" id="flows"></ul>
+        </section>
+        <section class="card">
+          <h2>OPEN ON MY PC</h2>
+          <form class="inline" id="open-form"><input id="open-url" type="url" placeholder="https://…" /><button>OPEN</button></form>
+        </section>
+        <section class="card">
+          <h2>CLIPBOARD</h2>
+          <textarea id="clip" rows="3" placeholder="Text to put on your PC's clipboard, or get what's on it."></textarea>
+          <div class="row"><button class="btn" id="clip-get">GET FROM PC</button><button class="btn" id="clip-set">SEND TO PC</button><button class="btn ghost" id="clip-copy">COPY HERE</button></div>
+        </section>
+        <section class="card">
+          <h2>PC</h2>
+          <div class="row"><button class="btn danger" id="lock">LOCK MY PC</button><button class="btn" id="push-test">TEST NOTIFICATION</button></div>
+          <p class="hint" id="pc-info"></p>
+        </section>
+      </section>
+
+      <!-- FILES -->
+      <section class="tab" id="tab-files" data-tab="files" hidden>
+        <section class="card">
+          <h2>SEND TO MY PC</h2>
+          <label class="upload"><input type="file" id="up" multiple /><span>CHOOSE FILES OR PHOTOS</span></label>
+          <ul class="list" id="uploads"></ul>
+          <p class="hint" id="share-folder"></p>
+        </section>
+        <section class="card"><h2>FROM MY PC</h2><ul class="list" id="to-phone"></ul></section>
+        <section class="card"><h2>SENT FROM THIS PHONE</h2><ul class="list" id="from-phone"></ul></section>
+      </section>
+    </main>
+
+    <nav class="tabs" id="tabs">
+      <button data-go="home" class="on">HOME</button>
+      <button data-go="ask">ASK</button>
+      <button data-go="pc">PC</button>
+      <button data-go="files">FILES</button>
+    </nav>
+    <div class="toast" id="toast" hidden></div>
+    <div class="viewer" id="viewer" hidden><img id="viewer-img" alt="Your PC's screen, full size" /></div>
+  </div>
+  <script src="/dist/ui/renderer/markdown.js"></script>
+  <script src="/dist/ui/renderer/visuals2d.js"></script>
+  <script src="/dist/ui/renderer/phone.js"></script>
+</body>
+</html>

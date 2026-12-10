@@ -186,3 +186,21 @@ body.still *, body.still *::before, body.still *::after { animation-play-state: 
 .quick { grid-template-columns: 1fr 1fr; }
 .list.wf li button[data-sure] { width: auto; padding: 0 6px; color: var(--hot); border-color: var(--hot); font: 400 7.5px var(--font-display); letter-spacing: .14em; }
 .list.wf, .list.shortcuts, .list.selftest { grid-template-columns: minmax(0, 1fr); }
+
+/* Settings → Phone */
+.ph-steps { list-style: none; counter-reset: s; display: grid; gap: 8px; margin: 10px 0 4px; }
+.ph-steps li { counter-increment: s; position: relative; padding: 8px 10px 8px 34px; font-size: 12px; line-height: 1.5; color: var(--ink-2); border: 1px solid var(--line); background: var(--panel); }
+.ph-steps li::before { content: counter(s); position: absolute; left: 10px; top: 8px; font: 400 10px/18px var(--font-display); color: var(--ink-3); width: 16px; text-align: center; border: 1px solid var(--line-hi); }
+.ph-steps li.done { color: var(--ink-3); }
+.ph-steps li.done::before { content: '✓'; color: var(--ai); border-color: var(--ai); }
+.ph-steps li.done .btn, .ph-steps li.done .link { display: none; }
+.ph-steps li .btn { display: block; margin-top: 7px; }
+.ph-steps li .link { margin: 0 0 0 4px; }
+.ph-steps li[aria-disabled="true"] { opacity: .5; }
+.ph-steps li[aria-disabled="true"] .btn { pointer-events: none; }
+.ph-qr { display: grid; justify-items: center; gap: 6px; margin: 10px 0; padding: 12px; border: 1px solid var(--accent); background: var(--panel); }
+.ph-qr img { width: 200px; height: 200px; image-rendering: pixelated; }
+.ph-qr p { text-align: center; }
+.list.phones { margin-top: 8px; }
+.list.phones li .what small { display: block; font: 10px var(--font-mono); color: var(--ink-3); }
+.list.phones li.live { border-left-color: var(--ai); }

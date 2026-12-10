@@ -52,6 +52,14 @@ const api: GhostApi = {
   quit: () => ipcRenderer.send('app:quit'),
   onShown: (cb) => on<void>('panel:shown', cb),
   onAuth: (cb) => on<void>('auth:changed', cb),
+  phone: () => ipcRenderer.invoke('phone:state'),
+  phoneSet: (key, value) => ipcRenderer.invoke('phone:set', key, value),
+  phoneServe: () => ipcRenderer.invoke('phone:serve'),
+  phonePair: () => ipcRenderer.invoke('phone:pair'),
+  phoneRemove: (id) => ipcRenderer.invoke('phone:remove', id),
+  phoneTest: () => ipcRenderer.invoke('phone:test'),
+  phoneFolder: () => ipcRenderer.send('phone:folder'),
+  onPhone: (cb) => on<void>('phone:changed', cb),
 };
 
 contextBridge.exposeInMainWorld('ghost', api);

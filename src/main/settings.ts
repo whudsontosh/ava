@@ -45,6 +45,10 @@ export interface Settings {
   headsUpMinutes: number;
   /** Global shortcuts (Electron accelerators; '' = none). The panel's is `hotkey`. */
   shortcuts: Shortcuts;
+  /** Use Ava from a paired phone (a private server on this PC, reached through Tailscale). */
+  phoneOn: boolean;
+  phoneNotify: boolean;
+  phonePort: number;
 }
 
 export interface Shortcuts { area: string; overlay: string; clipboard: string; note: string }
@@ -73,6 +77,9 @@ const DEFAULTS: Settings = {
   briefingLast: '',
   headsUpMinutes: 10,
   shortcuts: DEFAULT_SHORTCUTS,
+  phoneOn: false,
+  phoneNotify: true,
+  phonePort: 47123,
 };
 
 const file = () => path.join(app.getPath('userData'), 'settings.json');

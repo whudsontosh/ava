@@ -10,7 +10,7 @@ import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
 import { openHome, setupHome } from './home';
 import { deleteWorkflow, describeStep, listWorkflows, onWorkflowsChange } from './workflows';
-import type { AppInfo, AuthStatus, PanelSettings, ShortcutName } from '../shared/api';
+import type { AppInfo, AuthStatus, PanelSettings, PhoneState, ShortcutName } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
@@ -26,6 +26,10 @@ import { watchKeys } from './tap';
 import { checkNow, installNow, onUpdateChange, startUpdater, updateState } from './updater';
 import { available as win32Available } from './win32';
 import { promoteTrayIcon } from './wintray';
+import QRCode from 'qrcode';
+import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, startPhoneServer, stopPhoneServer } from './phone';
+import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevice, shareDir } from './phonePush';
+import { tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
 
 const DEV = process.argv.includes('--dev');
 const ROOT = path.join(__dirname, '..', '..'); // project root: dist/main → ../..
@@ -85,6 +89,8 @@ function start() {
     workflow: (id) => { if (id) void runWorkflowFromUi(id); },
     workflows: () => void openAtCursor({ text: 'Save a workflow that ' }),
     settings: () => showPanel(),
+    phone: () => showPanel(),
+    sharefolder: () => void openShareFolder(),
   });
   setupCompanion();
   registerShortcuts();
@@ -96,6 +102,9 @@ function start() {
   onMemoryChange(() => toPanel('memory:changed'));
   onHistoryChange(() => toPanel('history:changed'));
   onWorkflowsChange(() => { toPanel('wf:changed'); rebuildTrayMenu(); });
+  onDevicesChange(() => toPanel('phone:changed'));
+  onConnectionsChange(() => toPanel('phone:changed'));
+  if (getSettings().phoneOn) startPhoneServer();
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
@@ -295,6 +304,18 @@ function panelSettings(): PanelSettings {
   };
 }
 
+// Tailscale's state is read by running its command line, so it is reused for a few seconds.
+let tsCache: { at: number; state: TailscaleState } | null = null;
+async function phoneState(fresh = false): Promise<PhoneState> {
+  const s = getSettings();
+  if (fresh || !tsCache || Date.now() - tsCache.at > 5000) tsCache = { at: Date.now(), state: await tailscaleState(s.phonePort) };
+  const live = new Set(connectedPhones());
+  return {
+    on: s.phoneOn, notify: s.phoneNotify, up: phoneServerUp(), port: s.phonePort, tailscale: tsCache.state, folder: shareDir(),
+    devices: listDevices().map((d) => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen, push: !!d.push, connected: live.has(d.id) })),
+  };
+}
+
 async function authStatus(): Promise<AuthStatus> {
   const mode = getSettings().authMode;
   // Reuse a check from the last 15 s: each one starts Claude Code (a large program Windows scans when it starts).
@@ -365,6 +386,31 @@ function wireIpc() {
   ipcMain.handle('mcp:enable', (_e, name: unknown, on: unknown) => { setServerEnabled(String(name), !!on); restartAgent(); return listServers(); });
   ipcMain.handle('mcp:import', () => { const r = importFromClaudeDesktop(); if (r.added.length) restartAgent(); return r; });
   ipcMain.on('mcp:open', () => openMcpFile());
+  ipcMain.handle('phone:state', () => phoneState());
+  ipcMain.handle('phone:set', (_e, key: unknown, value: unknown) => {
+    if (key === 'on') {
+      updateSettings({ phoneOn: !!value });
+      if (value) startPhoneServer(); else stopPhoneServer();
+    }
+    if (key === 'notify') updateSettings({ phoneNotify: !!value });
+    return phoneState(true);
+  });
+  ipcMain.handle('phone:serve', async () => {
+    const r = await tailscaleServe(getSettings().phonePort);
+    tsCache = { at: Date.now(), state: r };
+    return { ...(await phoneState()), output: r.output };
+  });
+  ipcMain.handle('phone:pair', async () => {
+    const ts = await tailscaleState(getSettings().phonePort);
+    if (!phoneServerUp()) return { error: 'Turn on "Use Ava on my phone" first.' };
+    if (!ts.serving || !ts.url) return { error: ts.message || 'Set up the phone address first.' };
+    const url = `${ts.url}/#pair=${newPairCode()}`;
+    const qr = await QRCode.toDataURL(url, { margin: 1, width: 280, color: { dark: '#0a0f14', light: '#e8f6ff' } });
+    return { url, qr, until: Date.now() + 10 * 60_000 };
+  });
+  ipcMain.handle('phone:remove', (_e, id: unknown) => { removeDevice(String(id ?? '')); return phoneState(); });
+  ipcMain.handle('phone:test', () => notifyPhone('Ava', 'Notifications work. You will hear from me here.', { tag: 'test' }));
+  ipcMain.on('phone:folder', () => void openShareFolder());
   ipcMain.handle('cal:list', () => listCalendars());
   ipcMain.handle('cal:add', (_e, name: unknown, url: unknown) => addCalendar(String(name ?? '').slice(0, 60), String(url ?? '').slice(0, 2000)));
   ipcMain.handle('cal:remove', (_e, id: unknown) => { removeCalendar(String(id ?? '')); return listCalendars(); });

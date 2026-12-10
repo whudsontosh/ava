@@ -204,6 +204,27 @@
           <p class="state" id="cal-state"></p>
         </section>
 
+        <section class="block" id="phone-block">
+          <h2>PHONE</h2>
+          <p class="dim small">Use Ava from your Android phone, anywhere: your Home, questions, notifications, files and a few PC controls. It travels over Tailscale, a free private network between your own devices, so nothing is open to the internet.</p>
+          <label class="tog"><span>Use Ava on my phone</span><input type="checkbox" id="ph-on" /><i></i></label>
+          <ol class="ph-steps" id="ph-steps" hidden>
+            <li id="ph-s1"><b>Install Tailscale</b> on this PC and your phone, and sign in to both with the same account. <button class="link" id="ph-get">Get Tailscale</button></li>
+            <li id="ph-s2"><b>Give Ava an address</b> on your private network. <button class="btn" id="ph-serve">SET UP ADDRESS</button></li>
+            <li id="ph-s3"><b>Pair your phone.</b> Scan the code with the phone's camera, then choose Add to Home screen in Chrome. <button class="btn primary" id="ph-pair">PAIR A PHONE</button></li>
+          </ol>
+          <p class="state" id="ph-state"></p>
+          <div class="ph-qr" id="ph-qr" hidden><img id="ph-qr-img" alt="Pairing code: scan with your phone" /><p class="dim small" id="ph-qr-note"></p></div>
+          <ul class="list phones" id="ph-devices"></ul>
+          <div id="ph-more" hidden>
+            <label class="tog"><span>Notifications on my phone <small>(reminders, answers, briefing)</small></span><input type="checkbox" id="ph-notify" /><i></i></label>
+            <div class="row">
+              <button class="btn" id="ph-test">SEND A TEST</button>
+              <button class="btn" id="ph-folder">OPEN SHARE FOLDER</button>
+            </div>
+          </div>
+        </section>
+
         <section class="block">
           <h2>COMPANION</h2>
           <div class="seg" id="companion" role="radiogroup">
