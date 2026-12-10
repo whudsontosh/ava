@@ -50,6 +50,7 @@ assert.equal(pp.safeName(up, 'photo.jpg'), 'photo.jpg');
 fs.writeFileSync(path.join(up, 'photo.jpg'), 'x');
 assert.equal(pp.safeName(up, 'photo.jpg'), 'photo (2).jpg', 'never overwrites');
 assert.equal(pp.safeName(up, '../../evil.txt'), 'evil.txt', 'no folders');
+assert.equal(pp.safeName(up, '..\\..\\evil2.txt'), 'evil2.txt', 'no Windows folders');
 assert.equal(pp.safeName(up, 'a:b*c?.txt'), 'a_b_c_.txt');
 assert.equal(pp.safeName(up, 'CON.txt'), '_CON.txt', 'reserved Windows names');
 assert.equal(pp.safeName(up, 'trailing. . '), 'trailing');

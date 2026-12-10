@@ -113,7 +113,7 @@ export const openShareFolder = () => shell.openPath(shareDir());
 
 /** A file name safe on Windows, and not already taken in dir. Exported for tests. */
 export function safeName(dir: string, raw: string): string {
-  let n = path.basename(String(raw ?? '')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 150) || 'file';
+  let n = (String(raw ?? '').split(/[\\/]/).pop() ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 150) || 'file';
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n)) n = '_' + n;
   const ext = path.extname(n), base = n.slice(0, n.length - ext.length);
   let out = n, i = 2;
