@@ -19,6 +19,8 @@ Module._load = function (req, ...rest) {
     : load.call(this, req, ...rest);
 };
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+// Windows timers tick every ~16 ms, so wait for things to happen instead of a fixed time.
+const waitFor = async (cond, what, ms = 3000) => { const end = Date.now() + ms; while (!cond()) { if (Date.now() > end) throw new Error('timed out waiting for ' + what); await tick(5); } };
 
 (async () => {
   // ---- audio ----------------------------------------------------------------------------------------------------
@@ -118,7 +120,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   const got = [];
   const sess = new g.LiveSession('m', 'k', { action: (a) => got.push(a), closed: () => {} }, fake((s, msg) => { if (msg.setup) s.reply({ setupComplete: {} }); }));
   sess.audio(Buffer.from([1, 0])); sess.audio(Buffer.from([2, 0]));
-  await tick(5);
+  await waitFor(() => sess.isReady && sockets[0].sent.length >= 3, 'setup');
   const sent = sockets[0].sent;
   assert.ok(sent[0].setup, 'setup goes first');
   assert.deepEqual(sent.slice(1).map((m) => m.realtimeInput.audio.data), ['AQA=', 'AgA=']);
@@ -175,7 +177,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   assert.ok(!fs.existsSync(firstWav), 'the recording is deleted once read');
   assert.deepEqual(events[0], { type: 'talk', state: 'start', mode: 'live' });
   talk.talkAudio(Buffer.alloc(3200));
-  await tick(20);
+  await waitFor(() => events.some((e) => e.state === 'end'), 'the hand-over');
   const s1 = sockets[0];
   assert.equal(s1.sent.filter((m) => m.realtimeInput).length, 3, 'two pieces of the wake recording, then the microphone');
   const end = events.find((e) => e.state === 'end');
@@ -190,7 +192,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   events.length = 0; sockets.length = 0;
   server = (s, msg) => { if (msg.setup) s.drop(1011, 'You exceeded your current quota, please check your plan and billing details.'); };
   await talk.startTalk();
-  await tick(20);
+  await waitFor(() => events.some((e) => e.state === 'start' && e.mode === 'local'), 'Windows speech taking over');
   assert.equal(sockets.length, 2, 'both models tried');
   const local = events.filter((e) => e.state === 'start');
   assert.equal(local.at(-1).mode, 'local');
@@ -213,7 +215,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   events.length = 0;
   server = (s, msg) => { if (msg.setup) { s.reply({ setupComplete: {} }); s.reply({ toolCall: { functionCalls: [{ id: 'c', name: 'cancel' }] } }); } };
   await talk.startTalk();
-  await tick(20);
+  await waitFor(() => events.at(-1)?.state === 'end', 'cancel');
   assert.deepEqual(events.at(-1), { type: 'talk', state: 'end', text: undefined, error: '' });
   assert.equal(talk.talking(), false);
 
@@ -227,7 +229,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     }
   };
   await talk.startTalk();
-  await tick(30);
+  await waitFor(() => events.at(-1)?.state === 'end', 'the hang-up');
   assert.equal(events.at(-1).text, 'turn on dark mode');
 
   console.log('voice: ok');

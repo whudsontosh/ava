@@ -26,3 +26,15 @@ jobs:
         if: always()
         shell: pwsh
         run: ./native/smoke-wake.ps1 -Dir build-helper
+      - uses: actions/setup-node@v5
+        if: always()
+        with:
+          node-version: 22
+      - name: Unit tests on Windows (failures as annotations)
+        if: always()
+        shell: bash
+        run: |
+          npm ci --ignore-scripts >/dev/null 2>&1 && npm run build >/dev/null
+          for f in test/*.test.cjs; do
+            if out=$(node "$f" 2>&1); then echo "::notice::$f ok"; else echo "::error::$f: $(echo "$out" | grep -v '^\[ava\]' | tail -12 | tr '\n' ' ' | cut -c1-900)"; fi
+          done
