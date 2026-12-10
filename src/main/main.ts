@@ -10,7 +10,7 @@ import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
 import { openHome, setupHome } from './home';
 import { deleteWorkflow, describeStep, listWorkflows, onWorkflowsChange } from './workflows';
-import type { AppInfo, AuthStatus, PanelSettings, PhoneState, ShortcutName } from '../shared/api';
+import type { AppInfo, AuthStatus, PanelSettings, PhoneState, ShortcutName, VoiceState } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
@@ -30,6 +30,9 @@ import QRCode from 'qrcode';
 import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, startPhoneServer, stopPhoneServer } from './phone';
 import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevice, shareDir } from './phonePush';
 import { tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
+import { applyWake, setWakeHandlers, stopWake, wakeAvailable, wakeStateText } from './wake';
+import { lastGemini, startTalk, stopTalk } from './talk';
+import { clearGeminiKey, geminiKey, geminiKeyStatus, saveGeminiKey, testGemini } from './gemini';
 
 const DEV = process.argv.includes('--dev');
 const ROOT = path.join(__dirname, '..', '..'); // project root: dist/main → ../..
@@ -75,6 +78,8 @@ function start() {
     ask: (text) => { if (text) void askFromPanel(text); else void openAtCursor(); },
     area: () => void openAreaSelect(),
     talk: () => showCard('Hold Ctrl + Alt, speak, then let go. Your words appear as a question.', 'Ava', undefined, false, 'TALK'),
+    wake: () => { if (getSettings().wakeWord) void startTalk(); else showPanel(); },
+    voice2: () => void startTalk(),
     web: () => void openAtCursor(),
     schedule: () => showScheduleNow(),
     briefing: () => runBriefingNow(),
@@ -105,6 +110,10 @@ function start() {
   onDevicesChange(() => toPanel('phone:changed'));
   onConnectionsChange(() => toPanel('phone:changed'));
   if (getSettings().phoneOn) startPhoneServer();
+  // "Hey Ava": a conversation starts when the listener hears it.
+  setWakeHandlers((e) => void startTalk(e), () => { rebuildTrayMenu(); toPanel('voice:changed'); });
+  applyWake();
+  app.on('before-quit', () => { stopTalk(); stopWake(); });
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
@@ -218,6 +227,11 @@ function rebuildTrayMenu() {
     { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
     { label: 'My schedule', click: () => showScheduleNow() },
     { label: 'Mind maps', click: () => openMindmaps() },
+    { label: 'Talk to Ava now', click: () => void startTalk() },
+    ...(wakeAvailable() && getSettings().wakeWord ? [{
+      label: 'Listen for "Hey Ava"', type: 'checkbox' as const, checked: !getSettings().wakeMuted, toolTip: wakeStateText(),
+      click: () => { updateSettings({ wakeMuted: !getSettings().wakeMuted }); applyWake(); rebuildTrayMenu(); toPanel('voice:changed'); },
+    }] : []),
     { type: 'separator' },
     updateItem,
     { label: 'Open data folder', click: () => void shell.openPath(app.getPath('userData')) },
@@ -301,6 +315,7 @@ function panelSettings(): PanelSettings {
     openAtLogin: app.getLoginItemSettings().openAtLogin,
     webSearch: s.webSearch, briefingOn: s.briefingOn, briefingTime: s.briefingTime, briefingCity: s.briefingCity,
     headsUpMinutes: s.headsUpMinutes, shortcuts: currentShortcuts(),
+    wakeWord: s.wakeWord, wakeMuted: s.wakeMuted, wakeSensitivity: s.wakeSensitivity, geminiVoice: s.geminiVoice,
   };
 }
 
@@ -314,6 +329,12 @@ async function phoneState(fresh = false): Promise<PhoneState> {
     on: s.phoneOn, notify: s.phoneNotify, up: phoneServerUp(), port: s.phonePort, tailscale: tsCache.state, folder: shareDir(),
     devices: listDevices().map((d) => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen, push: !!d.push, connected: live.has(d.id) })),
   };
+}
+
+/** Settings → Voice: the wake word listener and the Gemini key (never the key itself). */
+async function voiceState(): Promise<VoiceState> {
+  const g = lastGemini();
+  return { wake: wakeStateText(), wakeAvailable: wakeAvailable(), gemini: await geminiKeyStatus(), lastModel: g.model, lastError: g.error };
 }
 
 async function authStatus(): Promise<AuthStatus> {
@@ -368,6 +389,14 @@ function wireIpc() {
         if (key === 'allowControl' && value) warmHands();
         break;
       case 'webSearch': updateSettings({ webSearch: !!value }); restartAgent(); break;
+      case 'wakeWord': case 'wakeMuted':
+        updateSettings(key === 'wakeWord' ? { wakeWord: !!value, wakeMuted: false } : { wakeMuted: !!value });
+        applyWake(); rebuildTrayMenu();
+        break;
+      case 'wakeSensitivity':
+        if (value === 'low' || value === 'normal' || value === 'high') { updateSettings({ wakeSensitivity: value }); applyWake(); }
+        break;
+      case 'geminiVoice': updateSettings({ geminiVoice: !!value }); break;
       case 'briefingOn': updateSettings({ briefingOn: !!value }); break;
       case 'briefingTime': if (/^\d{1,2}:\d{2}$/.test(String(value))) updateSettings({ briefingTime: String(value) }); break;
       case 'briefingCity': updateSettings({ briefingCity: String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) }); break;
@@ -380,6 +409,15 @@ function wireIpc() {
     return panelSettings();
   });
 
+  ipcMain.handle('voice:state', () => voiceState());
+  ipcMain.handle('gemini:set', async (_e, key: unknown) => ({ ...(await saveGeminiKey(String(key ?? ''))), state: await voiceState() }));
+  ipcMain.handle('gemini:clear', async () => { clearGeminiKey(); return voiceState(); });
+  ipcMain.handle('gemini:test', async () => {
+    const key = await geminiKey();
+    if (!key) return { ok: false, error: 'Save a Gemini API key first.' };
+    return testGemini(key);
+  });
+  ipcMain.on('talk:now', () => { hidePanel(); setTimeout(() => void startTalk(), 200); });
   ipcMain.handle('memory:list', () => listMemory());
   ipcMain.handle('memory:forget', (_e, id: unknown) => { forget(String(id ?? '')); });
   ipcMain.handle('mcp:list', () => listServers());

@@ -11,6 +11,7 @@ It lives as a small button in the tray next to the clock. Everything else happen
 | **Tap Ctrl+Shift** (press both, let go) | Ask anything: a prompt opens at your mouse |
 | **Ctrl+Shift+A** | Ask about an area: the screen freezes, drag over what you mean |
 | **Hold Ctrl+Alt**, speak, let go | Talk instead of typing |
+| Say **"Hey Ava"** (once switched on) | Start a spoken conversation |
 | **Tab** in the prompt | Let Ava see your screen (it can then ring things on it) |
 | **Ctrl+Alt+S** | Hide / show the cards |
 | **Esc** | Stop the answer (or the voice), then clear |
@@ -135,6 +136,21 @@ recognition **built into Windows** (offline, nothing to download, best with clea
 recognizer installed, add one under Settings → Time & language → Speech. "Read answers aloud" uses the voices
 installed on your PC; pick one in Ava's Settings.
 
+**"Hey Ava"** (Settings → Voice, off until you switch it on): a small helper (`ava-wake.exe`) listens for the wake
+phrase with the same Windows speech recognition, on your PC. It only knows a few phrases ("hey / hi / okay Ava");
+nothing is recorded or sent until it hears one. Then you get a chime and a LISTENING card at the cursor:
+
+- **With a Gemini API key** (free at aistudio.google.com → Get API key), you talk to **Gemini Live**. It can ask a
+  quick question back if something is unclear, then hands your whole request to Claude, which does the work and shows
+  the answer as usual. Ava tries `gemini-3.8-live`, then `gemini-3.1-flash-live-preview` (change the list with
+  `geminiModels` in settings.json). On Google's free tier, what you say may be used to improve Google's products.
+- **Without a key** (or if Gemini can't be reached), Windows' recognizer hears your question until you pause.
+
+Say it in one breath ("Hey Ava, what's on tomorrow?") or pause after "Hey Ava". Conversations end after 30 seconds
+(`talkMaxSeconds`); whatever was said by then goes to Claude. Esc or "never mind" cancels. The listener pauses during
+conversations and while you hold Ctrl+Alt, and the tray menu can mute it. **Talk to Ava now** (tray, Home, Settings)
+starts a conversation without the wake word.
+
 ## Updates
 
 The installed app checks for a new release a few seconds after it starts and every 4 hours, downloads it in the
@@ -224,6 +240,10 @@ src/main/mindmapWindow.ts  the Mind Maps window
 src/main/history.ts     recent answers (history.json)
 src/main/memory.ts      facts, reminders, scheduled tasks, skills (memory.json) + the clock that fires them
 src/main/voice.ts       speech to text with Windows' recognizer
+src/main/wake.ts        "Hey Ava": runs ava-wake.exe (native/Wake.cs), pauses it during conversations
+src/main/talk.ts        a spoken conversation: Gemini Live or Windows speech, then the request goes to Claude
+src/main/gemini.ts      Gemini Live client (WebSocket), its key, the ask_claude hand-over
+src/main/audio.ts       WAV reading and 16 kHz PCM for Gemini
 src/main/wintray.ts     puts the tray button next to the clock on Windows 11
 src/main/agent.ts       Claude conversation through the Agent SDK: streaming, tools, screenshots, stop/reset
 src/main/claudecode.ts  the bundled Claude Code: sign-in, sign-out, status, which account answers
@@ -281,6 +301,9 @@ should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `-
   files and folders, and app names are accepted; programs and scripts are never run by path.
 - Memory stays in `%APPDATA%\Ava\memory.json` on this PC; forget anything from the Memory tab.
 - Voice is transcribed locally by Windows; the recording is deleted straight after.
+- The wake word is off until you switch it on, and is recognized on this PC; only after "Hey Ava" does anything
+  go online. With a Gemini key, that conversation's audio streams to Google's Gemini Live and stops when the request
+  goes to Claude (30 s at most). The key is encrypted with Windows (DPAPI) like the Anthropic key.
 - Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
 - The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only).
   Pairing codes work once, for 10 minutes. Every request needs the phone's key; keys are stored hashed and can be

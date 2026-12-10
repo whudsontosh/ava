@@ -32,6 +32,9 @@ import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, sav
 import { onExpand, openMindmaps } from './mindmapWindow';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
+import { stripWake } from './audio';
+import { setupTalk, talkAudio, talkLocalDone, talking } from './talk';
+import { pauseWake, resumeWake } from './wake';
 import { forceFront, leftButtonDown, available as win32Available } from './win32';
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -642,8 +645,12 @@ export function resetConversation() {
 }
 
 /** Hold Ctrl+Alt: start listening at the cursor. */
+let holdPaused = false;
+/** Hold-to-talk keeps the wake word listener quiet (saying "Hey Ava" while holding shouldn't start a second one). */
+const holdResume = () => { if (holdPaused) { holdPaused = false; resumeWake(); } };
 export async function voiceStart() {
-  if (!getSettings().holdToTalk) return;
+  if (!getSettings().holdToTalk || talking()) return;
+  if (!holdPaused) { holdPaused = true; pauseWake(); }
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
   const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
@@ -660,8 +667,28 @@ export async function voiceStart() {
     event({ type: 'voice', state: 'listening' });
   });
 }
-export const voiceStop = () => event({ type: 'voice', state: 'transcribing' });
-export const voiceCancel = () => event({ type: 'voice', state: 'idle' });
+// The recording may never arrive (nothing was recorded): the wake word comes back on its own after a while.
+export const voiceStop = () => { setTimeout(holdResume, 65_000); event({ type: 'voice', state: 'transcribing' }); };
+
+/** A spoken conversation ("Hey Ava", Home, tray): the listening card at the cursor, without focusing the overlay. */
+async function openTalk() {
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const local = { x: cursor.x - display.bounds.x, y: cursor.y - display.bounds.y };
+  overlayAgent.warm();
+  promptSpot = { display, local };
+  pending = getSettings().screenContext ? screenshotAround(display, local) : null;
+  const moved = onDisplay(display);
+  const msg = openMessage(display, moved, await hasAccount(), { ...local, listening: true });
+  hasContent = true; hiddenByUser = false;
+  await new Promise<void>((resolve) => whenLoaded(() => {
+    const w = ensureWindow();
+    w.showInactive();
+    w.webContents.send('overlay:open', msg);
+    resolve();
+  }));
+}
+export const voiceCancel = () => { holdResume(); event({ type: 'voice', state: 'idle' }); };
 
 /** Ctrl+Alt+S: hide what's drawn, or bring it back. */
 export function toggleVisible() {
@@ -858,9 +885,23 @@ export function setupOverlay(opts: { openPanel: () => void }) {
   });
   ipcMain.on('overlay:voice', async (_e, wav: unknown) => {
     const bytes = wav instanceof ArrayBuffer ? new Uint8Array(wav) : ArrayBuffer.isView(wav) ? new Uint8Array((wav as Uint8Array).buffer) : null;
-    if (!bytes) return event({ type: 'voice', state: 'idle', error: 'No audio was recorded.' });
+    if (!bytes) { holdResume(); return event({ type: 'voice', state: 'idle', error: 'No audio was recorded.' }); }
     const r = await transcribe(Buffer.from(bytes));
-    event({ type: 'voice', state: 'idle', text: r.text, error: r.error });
+    holdResume();
+    // "Hey Ava, …" said in one breath: the wake phrase isn't part of the question.
+    const text = stripWake(r.text) || r.text;
+    event({ type: 'voice', state: 'idle', text, error: r.error });
+  });
+  ipcMain.on('overlay:talkAudio', (_e, pcm: unknown) => {
+    const bytes = pcm instanceof ArrayBuffer ? Buffer.from(pcm) : ArrayBuffer.isView(pcm) ? Buffer.from((pcm as Uint8Array).buffer, (pcm as Uint8Array).byteOffset, (pcm as Uint8Array).byteLength) : null;
+    if (bytes && bytes.length <= 64_000) talkAudio(bytes);
+  });
+  ipcMain.on('overlay:talkDone', () => talkLocalDone());
+  setupTalk({
+    open: openTalk,
+    event,
+    companion: (st) => setCompanion(st),
+    transcribe: (wav) => transcribe(wav),
   });
   ipcMain.on('overlay:interactive', (_e, on: unknown) => {
     if (actingNow) return; // stays click-through while Ava is using an app

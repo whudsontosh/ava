@@ -80,7 +80,8 @@ namespace AvaHands
             double c = WakeConfidence(r);
             if (c < threshold) return;
             string audio = "";
-            if (r.Grammar.Name == "wake+" && r.Audio != null && r.Audio.Duration.TotalMilliseconds > 900)
+            bool more = r.Words.Count > 2 || (r.Text ?? "").Contains("...");
+            if (r.Grammar.Name == "wake+" && more && r.Audio != null && r.Audio.Duration.TotalMilliseconds > 900)
             {
                 try
                 {

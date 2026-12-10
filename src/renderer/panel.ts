@@ -243,12 +243,14 @@
     speedBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.speed)));
     compBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === s.companion)));
     $('key-talk').hidden = !s.holdToTalk;
+    $('wake-row').hidden = !s.wakeWord;
+    void loadVoice();
     ($('voice').parentElement as HTMLElement).hidden = !s.speak;
     const sel = $<HTMLSelectElement>('voice');
     if (sel.value !== s.voice) sel.value = s.voice;
   }
   for (const t of toggles) t.addEventListener('change', async () => showSettings(await g.set(t.dataset.set as keyof Settings, (t.type === 'checkbox' ? t.checked : t.value) as never)));
-  for (const sel of selects) sel.addEventListener('change', async () => showSettings(await g.set(sel.dataset.set as keyof Settings, Number(sel.value) as never)));
+  for (const sel of selects) sel.addEventListener('change', async () => showSettings(await g.set(sel.dataset.set as keyof Settings, (sel.dataset.str !== undefined ? sel.value : Number(sel.value)) as never)));
 
   // ---- shortcuts: click one, press the new keys (Esc cancels, Backspace removes it) --------------------------------
   const SC_LABELS: [import('../shared/api').ShortcutName, string][] = [
@@ -322,6 +324,44 @@
     if (v) u.voice = v;
     speechSynthesis.speak(u);
   });
+  // Wake word and Gemini Live.
+  async function loadVoice() {
+    const v = await g.voiceState();
+    $('wake-tog').hidden = !v.wakeAvailable;
+    const ws = $('wake-state');
+    ws.textContent = settings?.wakeWord ? v.wake.toUpperCase() : '';
+    ws.className = 'state' + (/^Listening/.test(v.wake) ? ' ok' : '');
+    const gs = $('gemini-state');
+    gs.className = 'state' + (v.gemini !== 'none' ? ' ok' : '');
+    gs.textContent = v.gemini === 'env' ? 'GEMINI KEY FROM GEMINI_API_KEY'
+      : v.gemini === 'store' ? `GEMINI KEY SAVED (ENCRYPTED)${v.lastModel && !v.lastError ? ' · LAST: ' + v.lastModel.toUpperCase() : ''}`
+      : 'NO GEMINI KEY: WINDOWS SPEECH HEARS YOU';
+    $('gemini-forget').hidden = v.gemini !== 'store';
+    $('gemini-input').hidden = v.gemini !== 'none';
+    $('gemini-save').hidden = v.gemini !== 'none';
+    $('gemini-test').hidden = v.gemini === 'none';
+    $('gemini-err').textContent = v.lastError ? `Last time: ${v.lastError}` : '';
+  }
+  $<HTMLFormElement>('gemini-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>('gemini-input');
+    if (!input.value.trim()) return;
+    const r = await g.setGeminiKey(input.value);
+    input.value = '';
+    await loadVoice();
+    $('gemini-err').textContent = r.ok ? '' : (r.error ?? "Couldn't save the key.");
+  });
+  $('gemini-forget').addEventListener('click', async () => { await g.clearGeminiKey(); await loadVoice(); });
+  $('gemini-test').addEventListener('click', async () => {
+    const st = $('gemini-state');
+    st.className = 'state wait'; st.textContent = 'CONNECTING TO GEMINI LIVE';
+    const r = await g.testGemini();
+    await loadVoice();
+    if (r.ok) { st.className = 'state ok'; st.textContent = `GEMINI LIVE WORKS (${(r.model ?? '').toUpperCase()})`; }
+    else $('gemini-err').textContent = r.error ?? 'Gemini Live did not answer.';
+  });
+  $('talk-now').addEventListener('click', () => g.talkNow());
+  g.onVoice(() => void loadVoice());
   $('quit').addEventListener('click', () => g.quit());
 
   // ---- updates -------------------------------------------------------------------------------------------------

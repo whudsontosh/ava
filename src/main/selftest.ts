@@ -9,6 +9,8 @@ import { getSettings } from './settings';
 import { logPath, recentLog } from './log';
 import { lastShotHow } from './overlay';
 import { captureRect, cursorPhysical, monitorAt } from './capture';
+import { wakeCheck, wakeStateText } from './wake';
+import { geminiKey, testGemini } from './gemini';
 
 const item = (name: string, ok: boolean | null, detail: string): SelfTestItem => ({ name, ok, detail });
 
@@ -76,6 +78,18 @@ export async function runSelfTest(): Promise<SelfTestItem[]> {
     const sp = await speechCheck();
     out.push(item('Speech recognition (hold Ctrl+Alt)', sp.recognizers > 0, sp.recognizers > 0 ? `${sp.recognizers} Windows speech recognizer(s) installed.` : 'No Windows speech recognizer: Settings → Time & language → Speech, add a speech language.'));
   } catch (e) { out.push(item('Speech recognition', false, e instanceof Error ? e.message : String(e))); }
+
+  // "Hey Ava" and Gemini Live.
+  if (getSettings().wakeWord) {
+    const w = await wakeCheck();
+    const ok = w.recognizers > 0 && w.mic;
+    out.push(item('Wake word ("Hey Ava")', ok, ok ? `${wakeStateText()} Recognizer ${w.culture}.` : w.recognizers === 0 ? (w.error || 'No Windows speech recognizer: Settings → Time & language → Speech, add English.') : `No microphone Ava can use${w.error ? ` (${w.error})` : ''}.`));
+  } else out.push(item('Wake word ("Hey Ava")', null, 'Off: Settings → Voice.'));
+  const gk = await geminiKey();
+  if (gk && getSettings().geminiVoice) {
+    const g = await testGemini(gk);
+    out.push(item('Gemini Live', g.ok, g.ok ? `Connects (${g.model}).` : g.error ?? 'Did not connect.'));
+  } else out.push(item('Gemini Live', null, gk ? 'Off: conversations use Windows speech.' : 'No Gemini key: conversations use Windows speech.'));
 
   const problems = recentLog(30).filter((l) => /fail|differs|exited|couldn't|empty/i.test(l)).slice(-4);
   if (problems.length) out.push(item('Recent problems', false, problems.map((l) => l.slice(11, 19) + ' ' + l.slice(25)).join(' · ') + ` (full log: ${logPath()})`));

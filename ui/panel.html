@@ -146,6 +146,28 @@
             <select id="voice" aria-label="Voice"></select>
             <button class="btn" id="voice-test">TEST</button>
           </div>
+          <label class="tog" id="wake-tog"><span>Say &ldquo;Hey Ava&rdquo; to talk <small>(listens on this PC only; nothing is sent until it hears that)</small></span><input type="checkbox" data-set="wakeWord" /><i></i></label>
+          <div class="row field-row" id="wake-row">
+            <label class="grow">Wake word
+              <select data-set="wakeSensitivity" data-str aria-label="Wake word sensitivity">
+                <option value="low">Strict: fewest false wakes</option><option value="normal">Normal</option><option value="high">Easy: hears you from further away</option>
+              </select>
+            </label>
+          </div>
+          <p class="state" id="wake-state"></p>
+          <label class="tog"><span>Talk back and forth with Gemini Live <small>(it can ask a quick question; then Claude answers)</small></span><input type="checkbox" data-set="geminiVoice" /><i></i></label>
+          <form class="acct" id="gemini-form" autocomplete="off">
+            <p class="state" id="gemini-state"></p>
+            <input id="gemini-input" type="password" placeholder="Gemini API key" spellcheck="false" />
+            <div class="row">
+              <button type="submit" class="btn primary" id="gemini-save">SAVE KEY</button>
+              <button type="button" class="btn" id="gemini-test">TEST</button>
+              <button type="button" class="btn" id="gemini-forget" hidden>FORGET</button>
+              <button type="button" class="btn" id="talk-now">TALK NOW</button>
+            </div>
+            <p class="err" id="gemini-err" role="alert"></p>
+            <p class="dim small">Free key: aistudio.google.com &rarr; Get API key. On Google's free tier, what you say may be used to improve Google's products. Without a key, Windows' speech recognition hears your question.</p>
+          </form>
         </section>
 
         <section class="block">

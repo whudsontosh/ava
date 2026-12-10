@@ -45,7 +45,8 @@ New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $cases = @(
   @{ name = 'wake.wav'; text = 'Hey Ava.'; want = $true },
   @{ name = 'wake-question.wav'; text = 'Hey Ava, what is on my calendar today?'; want = $true },
-  @{ name = 'other.wav'; text = 'The weather is lovely this afternoon, isn''t it.'; want = $false }
+  @{ name = 'other.wav'; text = 'The weather is lovely this afternoon, isn''t it.'; want = $false },
+  @{ name = 'name.wav'; text = 'I had lunch with Ava and her brother yesterday.'; want = $false }
 )
 foreach ($k in $cases) {
   $f = Join-Path $tmp $k.name

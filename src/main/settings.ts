@@ -49,6 +49,18 @@ export interface Settings {
   phoneOn: boolean;
   phoneNotify: boolean;
   phonePort: number;
+  /** Say "Hey Ava" to start a conversation (listened for on this PC by Windows' speech recognition). */
+  wakeWord: boolean;
+  /** Wake word muted from the tray (stays muted until unmuted). */
+  wakeMuted: boolean;
+  /** How easily the wake phrase triggers: low = fewest false wakes, high = hears you most easily. */
+  wakeSensitivity: 'low' | 'normal' | 'high';
+  /** Talk back and forth through Gemini Live (needs a Gemini API key); otherwise Windows' own speech recognition. */
+  geminiVoice: boolean;
+  /** Gemini Live models to try, in order ([] = Ava's defaults; only set by editing settings.json). */
+  geminiModels: string[];
+  /** Longest spoken conversation before it goes to Claude anyway, in seconds. */
+  talkMaxSeconds: number;
 }
 
 export interface Shortcuts { area: string; overlay: string; clipboard: string; note: string }
@@ -80,6 +92,12 @@ const DEFAULTS: Settings = {
   phoneOn: false,
   phoneNotify: true,
   phonePort: 47123,
+  wakeWord: false,
+  wakeMuted: false,
+  wakeSensitivity: 'normal',
+  geminiVoice: true,
+  geminiModels: [],
+  talkMaxSeconds: 30,
 };
 
 const file = () => path.join(app.getPath('userData'), 'settings.json');

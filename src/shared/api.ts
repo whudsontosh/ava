@@ -62,6 +62,22 @@ export interface PanelSettings {
   headsUpMinutes: number;
   /** Global shortcuts (Electron accelerators): panel, area, overlay, clipboard, note. */
   shortcuts: Record<ShortcutName, string>;
+  /** "Hey Ava": listen for the wake phrase (on this PC); muted from the tray; how easily it triggers. */
+  wakeWord: boolean;
+  wakeMuted: boolean;
+  wakeSensitivity: 'low' | 'normal' | 'high';
+  /** Talk back and forth through Gemini Live when a Gemini key is saved. */
+  geminiVoice: boolean;
+}
+
+/** Settings → Voice: the wake word listener and the Gemini key (whether there is one, never the key). */
+export interface VoiceState {
+  wake: string;
+  wakeAvailable: boolean;
+  gemini: 'env' | 'store' | 'none';
+  /** The last conversation: which Gemini model answered, or why none did. */
+  lastModel: string;
+  lastError: string;
 }
 
 export type ShortcutName = 'panel' | 'area' | 'overlay' | 'clipboard' | 'note';
@@ -124,6 +140,13 @@ export interface GhostApi {
   openHome(): void;
   checkEmail(): void;
   selfTest(): Promise<SelfTestItem[]>;
+  voiceState(): Promise<VoiceState>;
+  setGeminiKey(key: string): Promise<{ ok: boolean; error?: string; state: VoiceState }>;
+  clearGeminiKey(): Promise<VoiceState>;
+  testGemini(): Promise<{ ok: boolean; model?: string; error?: string }>;
+  /** Start a spoken conversation now (as if you said "Hey Ava"). */
+  talkNow(): void;
+  onVoice(cb: () => void): () => void;
   hide(): void;
   quit(): void;
   /** Fired each time the panel opens. */
@@ -165,6 +188,16 @@ export type OverlayEvent =
   /** Ask about an area: the frozen screen to drag a rectangle on. */
   | { type: 'select'; image: string }
   | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
+  /** A spoken conversation ("Hey Ava"): live = streamed to Gemini Live; local = recorded until a pause, then Windows' recognizer. */
+  | { type: 'talk'; state: 'start'; mode: 'live' | 'local'; note?: string }
+  /** What you said / what Ava (Gemini) said so far in this turn. */
+  | { type: 'talk'; state: 'line'; who: 'you' | 'ava'; text: string }
+  /** Gemini's voice: 24 kHz 16-bit mono PCM, base64. */
+  | { type: 'talk'; state: 'audio'; data: string }
+  /** You talked over Gemini: stop its voice. */
+  | { type: 'talk'; state: 'hush' }
+  /** The conversation is over: text goes to Claude (like a typed question); otherwise show error, if any. */
+  | { type: 'talk'; state: 'end'; text?: string; error?: string }
   /** A banner while Ava is using an app (null hides it). */
   | { type: 'status'; text: string | null }
   /** A visual shown on its own, not as part of an answer (the schedule opened from the panel). */
@@ -280,6 +313,10 @@ export interface OverlayApi {
   areaChosen(rect: { x: number; y: number; w: number; h: number } | null): void;
   /** Recorded speech (16 kHz mono WAV) to transcribe. */
   voiceAudio(wav: ArrayBuffer): void;
+  /** A conversation's microphone audio, streamed (16 kHz 16-bit mono PCM). */
+  talkAudio(pcm: ArrayBuffer): void;
+  /** The conversation's own recording ended (Windows speech mode). */
+  talkDone(): void;
   /** True while the mouse is over a card or the prompt, so clicks land there instead of passing through. */
   setInteractive(on: boolean): void;
   /** Nothing left on screen: the overlay can hide. */

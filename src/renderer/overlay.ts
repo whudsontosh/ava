@@ -143,6 +143,7 @@
     layer.querySelectorAll('.region').forEach((r) => r.remove());
     marksLayer.replaceChildren();
     closeAsk();
+    if (talk) { talkHalt(); api.talkDone(); }
     stopListening(false);
   }
   function maybeIdle() {
@@ -529,6 +530,215 @@
     return buf;
   }
 
+  // ---- a spoken conversation ("Hey Ava") ------------------------------------------------------------------------
+  // live: the microphone streams to Gemini Live through the app (16 kHz 16-bit PCM, ~100 ms pieces); Gemini's voice
+  //       comes back as 24 kHz PCM and plays here, so the browser engine's echo cancellation hears it.
+  // local: record until you pause, then Windows' recognizer (the same path as hold Ctrl+Alt).
+  type Talk = {
+    el: HTMLElement; mode: 'live' | 'local';
+    ctx: AudioContext | null; stream: MediaStream | null; node: ScriptProcessorNode | null;
+    play: AudioContext | null; playAt: number; sources: AudioBufferSourceNode[];
+    chunks: Float32Array[]; rate: number; heard: boolean; quietSince: number; started: number; floor: number;
+  };
+  let talk: Talk | null = null;
+
+  function chime() {
+    try {
+      const c = new AudioContext();
+      const g = c.createGain();
+      g.connect(c.destination);
+      [[660, 0], [990, 0.09]].forEach(([f, t]) => {
+        const o = c.createOscillator();
+        o.type = 'sine'; o.frequency.value = f;
+        const e = c.createGain();
+        e.gain.setValueAtTime(0, c.currentTime + t);
+        e.gain.linearRampToValueAtTime(0.07, c.currentTime + t + 0.015);
+        e.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + t + 0.12);
+        o.connect(e); e.connect(g);
+        o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.13);
+      });
+      setTimeout(() => void c.close(), 600);
+    } catch { /* no audio output */ }
+  }
+
+  /** Float samples at any rate → 16 kHz 16-bit, carried across pieces so nothing clicks. */
+  function resampler(inRate: number) {
+    const step = inRate / 16000;
+    let t = 0, prev = 0;
+    return (x: Float32Array): Int16Array => {
+      const out: number[] = [];
+      while (t < x.length - 1) {
+        const i = Math.floor(t), f = t - i;
+        const a = i < 0 ? prev : x[i], b = x[i + 1];
+        const v = Math.max(-1, Math.min(1, a + (b - a) * f));
+        out.push(v < 0 ? v * 0x8000 : v * 0x7fff);
+        t += step;
+      }
+      t -= x.length;
+      prev = x[x.length - 1];
+      return Int16Array.from(out);
+    };
+  }
+
+  function talkCard(): HTMLElement {
+    const el = document.createElement('div');
+    el.className = 'panel listen talk';
+    const head = document.createElement('div'); head.className = 't-head';
+    const dot = document.createElement('span'); dot.className = 'l-dot';
+    const label = document.createElement('span'); label.className = 'l-text'; label.textContent = 'LISTENING';
+    const barsEl = document.createElement('span'); barsEl.className = 'l-bars';
+    for (let i = 0; i < 5; i++) barsEl.append(document.createElement('i'));
+    head.append(dot, label, barsEl);
+    const you = document.createElement('p'); you.className = 't-you';
+    const ava = document.createElement('p'); ava.className = 't-ava';
+    const note = document.createElement('p'); note.className = 't-note';
+    const hint = document.createElement('p'); hint.className = 't-hint'; hint.textContent = 'Ask away · Esc cancels';
+    el.append(head, you, ava, note, hint);
+    layer.append(el);
+    beside(el, cursor, 340, 120);
+    return el;
+  }
+  const talkLabel = (t: string) => { const l = talk?.el.querySelector('.l-text'); if (l) l.textContent = t; };
+
+  async function talkStart(mode: 'live' | 'local', note?: string) {
+    if (talk) talkMicOff(talk); else {
+      stopListening(false);
+      closeAsk();
+      const el = talkCard();
+      listening = el;
+      talk = { el, mode, ctx: null, stream: null, node: null, play: null, playAt: 0, sources: [], chunks: [], rate: 48000, heard: false, quietSince: 0, started: 0, floor: 0.01 };
+      chime();
+    }
+    const t = talk;
+    t.mode = mode; t.chunks = []; t.heard = false; t.quietSince = 0; t.started = performance.now();
+    const n = t.el.querySelector<HTMLElement>('.t-note')!;
+    n.textContent = note ?? '';
+    talkLabel('LISTENING');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (talk !== t) { stream.getTracks().forEach((x) => x.stop()); return; }
+      const ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+      const bars = [...t.el.querySelectorAll<HTMLElement>('.l-bars i')];
+      const down = resampler(ctx.sampleRate);
+      let piece: Int16Array[] = [], pieceLen = 0;
+      node.onaudioprocess = (ev) => {
+        if (talk !== t) return;
+        const d = ev.inputBuffer.getChannelData(0);
+        let sum = 0, peak = 0;
+        for (let i = 0; i < d.length; i += 4) { sum += d[i] * d[i]; peak = Math.max(peak, Math.abs(d[i])); }
+        const rms = Math.sqrt(sum / (d.length / 4));
+        bars.forEach((b, i) => { b.style.transform = `scaleY(${Math.min(1, 0.15 + peak * (2.5 + (i % 3)))})`; });
+        if (t.mode === 'live') {
+          const x = down(d);
+          piece.push(x); pieceLen += x.length;
+          if (pieceLen >= 1600) {
+            const all = new Int16Array(pieceLen);
+            let o = 0;
+            for (const p of piece) { all.set(p, o); o += p.length; }
+            api.talkAudio(all.buffer);
+            piece = []; pieceLen = 0;
+          }
+          return;
+        }
+        // Windows speech: record until a pause after you've spoken.
+        t.chunks.push(new Float32Array(d));
+        const now = performance.now();
+        const since = now - t.started;
+        if (since < 350) { t.floor = Math.max(t.floor, rms); return; }
+        const speech = rms > Math.max(0.02, t.floor * 2.5);
+        if (speech) { t.heard = true; t.quietSince = 0; }
+        else if (t.heard && !t.quietSince) t.quietSince = now;
+        if (t.heard && t.quietSince && now - t.quietSince > 1300) talkLocalSend(t);
+        else if (!t.heard && since > 7000) { talkHalt(); api.talkDone(); listenMessage("Didn't hear a question."); }
+        else if (since > 20000) talkLocalSend(t);
+      };
+      src.connect(node);
+      node.connect(ctx.destination);
+      t.ctx = ctx; t.stream = stream; t.node = node; t.rate = ctx.sampleRate;
+    } catch {
+      talkHalt();
+      api.talkDone();
+      listenMessage("Couldn't use the microphone. Check Windows Settings → Privacy → Microphone.");
+    }
+  }
+
+  function talkMicOff(t: Talk) {
+    t.node?.disconnect();
+    t.stream?.getTracks().forEach((x) => x.stop());
+    if (t.ctx) void t.ctx.close();
+    t.node = null; t.stream = null; t.ctx = null;
+  }
+  function talkHush(t: Talk) {
+    for (const s of t.sources) { try { s.stop(); } catch { /* already done */ } }
+    t.sources = []; t.playAt = 0;
+  }
+  /** Stop listening and talking; the card stays (for a message, or the hand-over). */
+  function talkHalt() {
+    const t = talk;
+    if (!t) return;
+    talk = null;
+    talkMicOff(t);
+    talkHush(t);
+    if (t.play) { const p = t.play; setTimeout(() => void p.close(), 300); }
+  }
+  function talkLocalSend(t: Talk) {
+    const chunks = t.chunks, rate = t.rate;
+    talkHalt();
+    api.talkDone();
+    listening = t.el;
+    t.el.classList.add('busy');
+    t.el.querySelector('.t-hint')?.remove();
+    talkLabel('TRANSCRIBING');
+    api.voiceAudio(toWav(chunks, rate));
+  }
+
+  function talkPlay(b64: string) {
+    const t = talk;
+    if (!t) return;
+    if (!t.play) t.play = new AudioContext({ sampleRate: 24000 });
+    const bin = atob(b64);
+    const n = bin.length >> 1;
+    const buf = t.play.createBuffer(1, n, 24000);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+      if (v >= 0x8000) v -= 0x10000;
+      ch[i] = v / 0x8000;
+    }
+    const src = t.play.createBufferSource();
+    src.buffer = buf;
+    src.connect(t.play.destination);
+    const at = Math.max(t.play.currentTime + 0.04, t.playAt);
+    src.start(at);
+    t.playAt = at + buf.duration;
+    t.sources.push(src);
+    src.onended = () => { t.sources = t.sources.filter((x) => x !== src); if (!t.sources.length && talk === t) talkLabel('LISTENING'); };
+    talkLabel('AVA');
+  }
+
+  function talkLine(who: 'you' | 'ava', text: string) {
+    const p = talk?.el.querySelector<HTMLElement>(who === 'you' ? '.t-you' : '.t-ava');
+    if (p) p.textContent = text;
+    talk?.el.querySelector('.t-hint')?.remove();
+  }
+
+  function talkEnd(text?: string, error?: string) {
+    const el = talk?.el ?? (listening?.classList.contains('talk') ? listening : null);
+    talkHalt();
+    if (text) {
+      el?.remove();
+      if (listening === el) listening = null;
+      void submit(text);
+      return;
+    }
+    if (error && el) { listening = el; listenMessage(error); return; }
+    el?.remove();
+    if (listening === el) listening = null;
+    maybeIdle();
+  }
+
   // ---- "using an app" banner ---------------------------------------------------------------------------------
   let banner: HTMLElement | null = null;
   function showStatus(text: string | null) {
@@ -553,6 +763,13 @@
       case 'select': startSelect(e.image); break;
       case 'status': showStatus(e.text); break;
       case 'visual': showVisual(e.visual, document.body); break;
+      case 'talk':
+        if (e.state === 'start') void talkStart(e.mode, e.note);
+        else if (e.state === 'line') talkLine(e.who, e.text);
+        else if (e.state === 'audio') talkPlay(e.data);
+        else if (e.state === 'hush') { if (talk) { talkHush(talk); talkLabel('LISTENING'); } }
+        else talkEnd(e.text, e.error);
+        break;
       case 'voice':
         if (e.state === 'listening') void startListening(cursor);
         else if (e.state === 'transcribing') {

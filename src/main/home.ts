@@ -24,12 +24,14 @@ import { currentModel, getSettings, updateSettings } from './settings';
 import { updateState } from './updater';
 import { getWeather, type Weather } from './weather';
 import { describeStep, listWorkflows, onWorkflowsChange } from './workflows';
+import { wakeAvailable } from './wake';
+import { geminiKeyStatus } from './gemini';
 
 const ROOT = path.join(__dirname, '..', '..');
 
 // ---- the tools Home lists -------------------------------------------------------------------------------------
 // Add new tools here; Home shows them by themselves. status 'soon' = in development (shown, not clickable).
-function tools(): HomeTool[] {
+function tools(gemini = false): HomeTool[] {
   const s = getSettings();
   const sc = s.shortcuts;
   const k = (a: string) => a.replace(/Control/g, 'Ctrl').replace(/Super/g, 'Win').replace(/\+/g, ' + ');
@@ -37,6 +39,8 @@ function tools(): HomeTool[] {
     { id: 'ask', name: 'Ask at your cursor', desc: 'Type a question wherever you are; the answer appears right there.', keys: s.tapToAsk ? 'Tap Ctrl + Shift' : undefined, group: 'Ask', status: s.tapToAsk ? 'ready' : 'off' },
     { id: 'area', name: 'Ask about part of the screen', desc: 'Drag over anything on screen and ask about it.', keys: sc.area ? k(sc.area) : undefined, group: 'Ask', status: 'ready' },
     { id: 'talk', name: 'Talk to Ava', desc: 'Hold the keys, speak, let go.', keys: 'Hold Ctrl + Alt', group: 'Ask', status: s.holdToTalk ? 'ready' : 'off' },
+    { id: 'wake', name: 'Wake word', desc: 'Say "Hey Ava", then ask. Listened for on this PC only.', keys: '"Hey Ava"', group: 'Ask', status: s.wakeWord && !s.wakeMuted && wakeAvailable() ? 'ready' : 'off' },
+    { id: 'voice2', name: 'Conversation voice', desc: 'Talk back and forth with Gemini Live; Claude does the work.', group: 'Ask', status: gemini && s.geminiVoice ? 'ready' : 'off' },
     { id: 'web', name: 'Web search', desc: 'News, prices, opening hours, docs: anything current.', group: 'Ask', status: s.webSearch ? 'ready' : 'off' },
     { id: 'schedule', name: 'My schedule', desc: 'Your days as a table, from your calendar.', group: 'Plan', status: 'ready' },
     { id: 'briefing', name: 'Morning briefing', desc: `Schedule, reminders, weather and email${s.briefingOn ? ` every day at ${s.briefingTime}` : ''}.`, group: 'Plan', status: 'ready' },
@@ -53,9 +57,8 @@ function tools(): HomeTool[] {
     { id: 'selftest', name: 'Self-test', desc: 'Checks sign-in, screenshots, mouse, text reading and speech.', group: 'System', status: 'ready' },
     { id: 'settings', name: 'Settings', desc: 'Account, speed, voice, shortcuts, daily.', keys: s.hotkey ? k(s.hotkey) : undefined, group: 'System', status: 'ready' },
     // In development
-    { id: 'wake', name: 'Wake word', desc: 'Say "Ava" instead of holding keys.', group: 'Ask', status: 'soon' },
     { id: 'local', name: 'Offline answers', desc: 'Quick answers from a model on your PC.', group: 'Ask', status: 'soon' },
-    { id: 'voice2', name: 'Better voice', desc: 'Sharper speech recognition and a natural reading voice.', group: 'Ask', status: 'soon' },
+    { id: 'voice3', name: 'Natural reading voice', desc: 'Answers read aloud in a more natural voice.', group: 'Ask', status: 'soon' },
     { id: 'looks', name: 'Companion looks', desc: 'More original companions and moods.', group: 'System', status: 'soon' },
   ];
 }
@@ -126,7 +129,7 @@ export async function homeData(): Promise<HomeData> {
     workflows: listWorkflows().map((w) => ({ id: w.id, name: w.name, description: w.description, steps: w.steps.map(describeStep) })),
     history: listHistory().slice(0, 6).map((h) => ({ q: h.q, at: h.at })),
     facts: mem.facts.length, skills: mem.skills.map((k) => ({ name: k.name, description: k.description })),
-    tools: tools(),
+    tools: tools((await geminiKeyStatus()) !== 'none'),
     system: {
       helper, control: s.allowControl, web: s.webSearch, screen: s.screenContext,
       monitors: screen.getAllDisplays().map((d) => `${Math.round(d.bounds.width * d.scaleFactor)}×${Math.round(d.bounds.height * d.scaleFactor)}${d.rotation ? ' portrait' : ''}`),
