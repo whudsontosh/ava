@@ -2,6 +2,7 @@
 # it), against the .NET Framework that ships with Windows: no extra runtime for users.
 #   ava-hands.exe  windows, controls, mouse and keyboard (UI Automation + SendInput)
 #   ava-ocr.exe    text in a picture (Windows.Media.Ocr)
+#   ava-wake.exe   listens for "Hey Ava" (System.Speech, on this PC only)
 # Compiler errors are printed as GitHub annotations.
 param([string]$Out = 'assets')
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,7 @@ function Compile([string]$name, [string[]]$refs, [string[]]$sources) {
 
 $base = @("$ref\mscorlib.dll", "$ref\System.dll", "$ref\System.Core.dll")
 Compile 'ava-hands.exe' ($base + @("$ref\UIAutomationClient.dll", "$ref\UIAutomationTypes.dll", "$ref\WindowsBase.dll", "$ref\System.Speech.dll")) @('Json.cs', 'Native.cs', 'Hands.cs')
+Compile 'ava-wake.exe' ($base + @("$ref\System.Speech.dll")) @('Json.cs', 'Wake.cs')
 $facades = @('System.Runtime.dll', 'System.Threading.Tasks.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.ObjectModel.dll', 'System.Collections.dll') |
   ForEach-Object { Join-Path "$ref\Facades" $_ } | Where-Object { Test-Path $_ }
 # The Windows Runtime bridge (AsTask) lives in different places depending on the .NET version installed.

@@ -7,3 +7,4 @@ build/update-token
 # Built in CI from native/ (see native/build.ps1)
 assets/ava-hands.exe
 assets/ava-ocr.exe
+assets/ava-wake.exe

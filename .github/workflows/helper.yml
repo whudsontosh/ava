@@ -22,3 +22,7 @@ jobs:
         if: always()
         shell: pwsh
         run: ./native/smoke-ocr.ps1 -Dir build-helper
+      - name: Wake word smoke test
+        if: always()
+        shell: pwsh
+        run: ./native/smoke-wake.ps1 -Dir build-helper
