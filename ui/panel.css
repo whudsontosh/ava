@@ -202,6 +202,14 @@ body.still *, body.still *::before, body.still *::after { animation-play-state: 
 .ph-steps li .row .btn { margin-top: 0; }
 .ph-steps li code { font: 11px var(--font-mono); color: var(--ai); }
 #ph-c3.done .btn { display: block; }
+#vault-block .ph-steps li input { display: block; width: 100%; margin-top: 7px; padding: 6px 8px; background: rgba(2, 10, 11, .7); border: 1px solid var(--line-hi); color: var(--ink); font: 12px var(--font-body); }
+#vault-block .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+#vault-block .row .btn { margin-top: 0; }
+#vault-block .cmd { display: block; margin-top: 7px; padding: 7px 8px; background: var(--code-bg); border: 1px solid var(--line); font: 10.5px/1.45 var(--font-mono); color: var(--ai); word-break: break-all; user-select: all; }
+.vault-name { margin: 8px 0 6px; } .vault-name b { font-weight: 500; color: var(--ink-hi); }
+.meter { height: 6px; background: rgba(95, 211, 224, .1); border: 1px solid var(--line); margin-bottom: 4px; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: var(--glow-a); }
+.meter.full i { background: var(--warn); }
 .ph-qr { display: grid; justify-items: center; gap: 6px; margin: 10px 0; padding: 12px; border: 1px solid var(--accent); background: var(--panel); }
 .ph-qr img { width: 200px; height: 200px; image-rendering: pixelated; }
 .ph-qr p { text-align: center; }

@@ -24,6 +24,7 @@ import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush,
 import { getSettings } from './settings';
 import { clientIp, Guard } from './guard';
 import { assetLinks } from './assetlinks';
+import { vaultDownload, vaultList, vaultPaired, vaultSearch, vaultStatus, vaultUpload } from './vault';
 import { findWorkflow } from './workflows';
 import { ProjectChat } from './projectChat';
 import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
@@ -253,7 +254,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     log('phone paired:', device.name);
     return json(res, 200, { token, device: { id: device.id, name: device.name }, pc: os.hostname() });
   }
-  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (p === '/api/events' || p === '/api/file' || p === '/api/screen' ? url.searchParams.get('token') : null);
+  const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (p === '/api/events' || p === '/api/file' || p === '/api/screen' || p === '/api/vault/file' ? url.searchParams.get('token') : null);
   const dev = deviceForToken(token);
   if (!dev) {
     if (lockedOut()) return;
@@ -374,6 +375,37 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       await fs.promises.rename(tmp, path.join(dir, name));
       log('phone upload:', name, n);
       return json(res, 200, { name, size: n, folder: dir });
+    }
+    // ---- Pi storage, through this PC (the Pi itself stays private to the home network) ----
+    case 'GET /api/vault': {
+      if (!vaultPaired()) return json(res, 200, { paired: false });
+      try {
+        const where = url.searchParams.get('path') ?? '';
+        const q = url.searchParams.get('q');
+        if (q) { const r = await vaultSearch(q, where, false, 100); return json(res, 200, { paired: true, path: where, items: r.items, search: q }); }
+        const [l, st] = await Promise.all([vaultList(where), where ? Promise.resolve(null) : vaultStatus()]);
+        return json(res, 200, { paired: true, path: l.path, items: l.items, total: l.total, ...(st ? { name: st.name, free: st.free, totalBytes: st.total } : {}) });
+      } catch (e) { return json(res, 502, { paired: true, error: (e as Error).message }); }
+    }
+    case 'GET /api/vault/file': {
+      try {
+        const r = await vaultDownload(url.searchParams.get('path') ?? '', typeof req.headers.range === 'string' ? req.headers.range : undefined);
+        const pass: Record<string, string> = {};
+        for (const h of ['content-length', 'content-range', 'accept-ranges', 'content-disposition']) if (r.headers[h]) pass[h] = String(r.headers[h]);
+        res.writeHead(r.status, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...pass });
+        r.res!.pipe(res);
+        req.on('close', () => r.res!.destroy());
+      } catch (e) { return json(res, 502, { error: (e as Error).message }); }
+      return;
+    }
+    case 'POST /api/vault/upload': {
+      const len = Number(req.headers['content-length'] ?? -1);
+      if (!(len >= 0)) return json(res, 411, { error: 'Uploads need a size.' });
+      try {
+        const r = await vaultUpload(url.searchParams.get('path') ?? '', url.searchParams.get('name') ?? 'upload', req, len);
+        log('phone → Pi:', r.item.path, len);
+        return json(res, 200, { item: r.item });
+      } catch (e) { return json(res, 502, { error: (e as Error).message }); }
     }
     case 'GET /api/push-key': return json(res, 200, { key: (await vapidKeys()).publicKey });
     case 'POST /api/push': { const b = await body(req); setPush(dev.id, b.subscription ?? null); return json(res, 200, { ok: true }); }

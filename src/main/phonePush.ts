@@ -103,7 +103,7 @@ export async function notifyPhone(title: string, body: string, opts: { url?: str
 
 // ---- the shared folder -------------------------------------------------------------------------------------------
 /** %USERPROFILE%\Ava Share, with "From phone" (uploads) and "To phone" (sent from the PC). */
-export function shareDir(sub?: 'From phone' | 'To phone'): string {
+export function shareDir(sub?: 'From phone' | 'To phone' | 'From Pi'): string {
   const root = path.join(app.getPath('home'), 'Ava Share');
   const p = sub ? path.join(root, sub) : root;
   fs.mkdirSync(p, { recursive: true });

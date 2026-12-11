@@ -166,6 +166,12 @@ export interface GhostApi {
   phoneTunnelForget(): Promise<PhoneState>;
   /** Check the public address leads back to this Ava. */
   phoneCheck(): Promise<PhoneState>;
+  /** Pi storage (Ava Vault). */
+  vault(fresh?: boolean): Promise<VaultState>;
+  vaultPair(address: string, code: string): Promise<VaultState & { error?: string }>;
+  vaultForget(): Promise<VaultState>;
+  /** Open Ava Share\From Pi in Explorer. */
+  vaultOpenFolder(): void;
   /** Run "tailscale serve" so the phone has an HTTPS address. */
   phoneServe(): Promise<PhoneState & { output?: string }>;
   /** A one-time pairing link and its QR code. */
@@ -268,6 +274,12 @@ export interface MapsApi {
   close(): void;
   minimize(): void;
   toggleMaximize(): void;
+}
+
+/** Settings → Storage: the paired Pi. */
+export interface VaultState {
+  paired: boolean; address: string; name: string; online: boolean; message: string;
+  root?: string; free?: number; total?: number; indexed?: number; pdf?: boolean; version?: string;
 }
 
 /** A project as the Projects window and the phone see it (no chat messages). */

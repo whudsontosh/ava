@@ -31,6 +31,7 @@ import { runStep } from './hands';
 import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, saveMap, type MapOp } from './mindmaps';
 import { onExpand, openMindmaps } from './mindmapWindow';
 import { openProjects } from './projectWindow';
+import { makeVaultTools } from './vaultTools';
 import { createProject, createThread, findProject, listProjects } from './projects';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
@@ -103,6 +104,7 @@ function systemPrompt(): string {
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
+    getSettings().vaultAddress ? `The user keeps files on a Raspberry Pi at home ("Pi storage", named ${getSettings().vaultName || 'Pi'}). Use the storage_ tools to find, read, save and organize them (storage_find first when they mention a file you haven't seen). Changes ask them first; storage_trash is recoverable for 30 days.` : '',
     getSettings().webSearch ? 'You can search the web (WebSearch) and read pages (WebFetch) for anything current: news, weather, prices, opening hours, docs. Do it without asking when the answer depends on today; mention the source briefly.' : '',
     getSettings().allowControl ? [
       "You can also use the user's apps when they ask you to do something on their computer: windows to see what's open, read_window to get a window's controls (with ids), act to invoke, fill, click, type, press keys and scroll, and look for a screenshot. act also has full mouse control: any button, double/triple clicks, ctrl/shift/alt+click, long press, hover (move), and drag (drag and drop, sliders, selecting, moving or resizing windows, drawing along a path); window: screen uses the mouse anywhere (taskbar, desktop, between windows). Prefer control ids (invoke, set_value) over coordinates; for coordinates, look first. Work in small batches and check the screenshot each act returns. Ava asks the user before you use each app.",
@@ -286,6 +288,7 @@ Steps: {do: open, target: url | app name | file/folder path} Â· {do: wait, ms} Â
       },
     },
     ...makeTools(ctx),
+    ...makeVaultTools(ctx),
     ...makeControlTools(ctx),
     sendToPhoneTool,
   ];

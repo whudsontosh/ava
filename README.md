@@ -26,6 +26,10 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   sliders, selecting text or cells, moving and resizing windows, drawing along a path), inside an app or anywhere
   on screen (taskbar, desktop). It puts your pointer back where it was after each click or drag. It asks before it uses each app,
   Esc stops it, and it never touches terminals, system tools, credential prompts, password managers or password fields.
+- **Pi storage** (Settings → *Storage*): keep files on a Raspberry Pi at home. Ava can find them (by name or what's
+  inside), read them (text, PDF, Word, images), save notes there, and sort folders; your phone browses and uploads to
+  it through Ava. Changes ask first, and "delete" goes to a trash that keeps things for 30 days. See
+  [pi/README.md](pi/README.md).
 - **Projects** (panel → *Projects*, the tray, Home, or just ask "open my kitchen project"): long chats in a window
   of their own. Each project keeps instructions for Claude, pinned notes, text files and its own memory of decisions,
   and holds any number of chats. A chat is saved by Claude Code, so it carries on where you left off, even after a
@@ -265,6 +269,9 @@ src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
 src/main/calendar.ts    schedule: iCal links (ical.js, repeats + time zones), reminders, events Claude passes in
 src/main/mindmaps.ts    saved mind maps (mindmaps/*.json): create, edit by id or text, outline for Claude
 src/main/mindmapWindow.ts  the Mind Maps window
+src/main/vault.ts       Pi storage client: pairing (certificate checked against the code, then pinned), list/search/read/save/move/trash
+src/main/vaultTools.ts  Claude's storage_ tools
+pi/                     the Pi side: ava_vault.py (the service) and install.sh (one-command setup)
 src/main/projects.ts    projects (projects/<id>/): instructions, notes, memory, files, chats and their messages
 src/main/projectChat.ts a conversation inside a project (saved Claude Code session, resumed later; window or phone)
 src/main/projectWindow.ts  the Projects window (ui/projects.html, src/renderer/projects.ts)
@@ -323,6 +330,12 @@ only. New UI should use the role variables in `ui/theme.css` (`--accent`, `--ai`
    speech model (local Whisper), rebindable shortcuts, more companion characters.
 
 ## Privacy and security
+
+- Pi storage: the Pi's service listens on your home network only (port 47200), over HTTPS with its own certificate.
+  Pairing checks that certificate against the code shown on the Pi, and from then on Ava trusts only it. Each paired
+  PC has its own key (the Pi stores only a hash); wrong keys or codes lock an address out for 15 minutes. The phone
+  reaches the Pi only through Ava on your PC. Paths can't leave the storage folder, uploads never overwrite, and
+  deletes go to `.ava-trash` for 30 days.
 
 - Using apps is off until you switch it on, asks before each app (per conversation), shows a "USING …" banner while
   it works, and stops on Esc. The helper refuses terminals, Registry Editor, Task Manager, Settings, credential and

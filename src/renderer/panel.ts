@@ -450,6 +450,40 @@
     }));
   }
   const loadPhone = async () => showPhone(await g.phone());
+
+  // ---- Storage (Pi) ----
+  type VS = import('../shared/api').VaultState;
+  const gb = (n?: number) => (n === undefined ? '' : n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : `${(n / 1e9).toFixed(1)} GB`);
+  function showVault(v: VS & { error?: string }) {
+    $('vault-setup').hidden = v.paired;
+    $('vault-on').hidden = !v.paired;
+    const st = $('vault-state');
+    if (v.error) { st.className = 'state'; st.textContent = v.error.toUpperCase(); return; }
+    if (!v.paired) { st.className = 'state'; st.textContent = ''; return; }
+    $('vault-name').textContent = (v.name || 'Pi').toUpperCase();
+    $('vault-where').textContent = `${v.address}${v.root ? ` · ${v.root}` : ''}`;
+    const used = v.total && v.free !== undefined ? 1 - v.free / v.total : 0;
+    ($('vault-meter').querySelector('i') as HTMLElement).style.width = `${Math.round(used * 100)}%`;
+    $('vault-meter').classList.toggle('full', used > 0.9);
+    st.className = v.online ? 'state ok' : 'state';
+    st.textContent = (v.online ? `ONLINE · ${gb(v.free)} FREE OF ${gb(v.total)} · ${v.indexed ?? 0} FILES${v.pdf === false ? ' · PDF READING OFF (sudo apt install poppler-utils)' : ''}` : v.message).toUpperCase();
+  }
+  const loadVault = async (fresh = false) => showVault(await g.vault(fresh));
+  $('vault-copy').addEventListener('click', () => { void navigator.clipboard.writeText($('vault-cmd').textContent ?? ''); $('vault-copy').textContent = 'COPIED'; setTimeout(() => { $('vault-copy').textContent = 'COPY'; }, 1500); });
+  $('vault-pair').addEventListener('click', async () => {
+    const st = $('vault-state'); st.className = 'state wait'; st.textContent = 'PAIRING WITH THE PI';
+    const r = await g.vaultPair($<HTMLInputElement>('vault-addr').value, $<HTMLInputElement>('vault-code').value);
+    if (!r.error) { $<HTMLInputElement>('vault-code').value = ''; }
+    showVault(r);
+  });
+  $('vault-test').addEventListener('click', async () => { const st = $('vault-state'); st.className = 'state wait'; st.textContent = 'CHECKING'; await loadVault(true); });
+  $('vault-open').addEventListener('click', () => g.vaultOpenFolder());
+  const vf = $('vault-forget');
+  vf.addEventListener('click', async () => {
+    if (vf.textContent !== 'SURE?') { vf.textContent = 'SURE?'; setTimeout(() => { vf.textContent = 'FORGET'; }, 3000); return; }
+    vf.textContent = 'FORGET';
+    showVault(await g.vaultForget());
+  });
   $<HTMLInputElement>('ph-on').addEventListener('change', async (e) => {
     const on = (e.target as HTMLInputElement).checked;
     if (!on) { $('ph-qr').hidden = true; }
@@ -520,7 +554,7 @@
     showUpdate(u);
     showMcp(await g.mcpList());
     showCals(await g.calendars());
-    await Promise.all([loadAuth(), loadMemory(), loadPhone()]);
+    await Promise.all([loadAuth(), loadMemory(), loadPhone(), loadVault()]);
   }
   g.onShown(() => {
     const shell = $('shell');

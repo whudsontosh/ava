@@ -51,7 +51,7 @@
   function go(tab: string) {
     document.querySelectorAll<HTMLElement>('.tab').forEach((t) => { t.hidden = t.dataset.tab !== tab; });
     document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === tab));
-    if (tab === 'files') void loadFiles();
+    if (tab === 'files') { void loadFiles(); void loadPi(); }
     if (tab === 'ask') { setTimeout(() => $('log').scrollTo(0, 1e9), 0); void loadProjects(); }
   }
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.go!)));
@@ -339,6 +339,65 @@
       });
     }
     void loadFiles();
+  });
+
+  // ---- Pi storage (through the PC) ---------------------------------------------------------------------------------------
+  let piPath = '';
+  type PiItem = { name?: string; path: string; type: string; size: number; mtime: string | null };
+  async function loadPi(q = '') {
+    let r: { paired: boolean; path?: string; items?: PiItem[]; total?: number; name?: string; free?: number; totalBytes?: number; error?: string; search?: string };
+    try { r = await call(`/api/vault?path=${encodeURIComponent(piPath)}${q ? `&q=${encodeURIComponent(q)}` : ''}`); } catch (e) { r = { paired: true, error: (e as Error).message }; }
+    $('pi-card').hidden = !r.paired;
+    if (!r.paired) return;
+    if (r.name) $('pi-title').textContent = `ON MY PI · ${r.name.toUpperCase()}`;
+    if (r.free !== undefined && r.totalBytes) $('pi-free').textContent = `${size(r.free)} free of ${size(r.totalBytes)}`;
+    const crumbs = $('pi-crumbs');
+    crumbs.replaceChildren();
+    const go = (p: string, label: string) => { const b = el('button', '', label, crumbs) as HTMLButtonElement; b.type = 'button'; b.addEventListener('click', () => { piPath = p; $<HTMLInputElement>('pi-q').value = ''; void loadPi(); }); };
+    go('', 'PI');
+    let acc = '';
+    for (const part of piPath.split('/').filter(Boolean)) { acc = acc ? `${acc}/${part}` : part; el('span', '', '/', crumbs); go(acc, part); }
+    if (r.search) { el('span', '', ` · results for "${r.search}"`, crumbs); }
+    const ul = $('pi-list');
+    ul.replaceChildren();
+    if (r.error) { el('li', 'empty', r.error, ul); return; }
+    for (const it of r.items ?? []) {
+      const name = it.name ?? it.path.split('/').pop() ?? it.path;
+      const li = el('li', it.type === 'dir' ? 'dir' : '', undefined, ul);
+      const x = el('span', 'x', r.search ? it.path : name, li);
+      if (it.type !== 'dir') {
+        el('small', '', ` · ${size(it.size)}${it.mtime ? ` · ${it.mtime.slice(0, 10)}` : ''}`, x);
+        const a = el('a', 'go', 'GET', li) as HTMLAnchorElement;
+        a.href = `/api/vault/file?path=${encodeURIComponent(it.path)}&token=${encodeURIComponent(token)}`;
+        a.download = name;
+      } else li.addEventListener('click', () => { piPath = it.path; $<HTMLInputElement>('pi-q').value = ''; void loadPi(); });
+    }
+    if (!(r.items ?? []).length) el('li', 'empty', r.search ? 'Nothing found.' : 'This folder is empty.', ul);
+    if ((r.total ?? 0) > (r.items ?? []).length) el('li', 'empty', `…and ${(r.total ?? 0) - (r.items ?? []).length} more`, ul);
+  }
+  $('pi-search').addEventListener('submit', (e) => { e.preventDefault(); void loadPi($<HTMLInputElement>('pi-q').value.trim()); });
+  $('pi-up').addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    const into = piPath;
+    for (const f of files) {
+      const li = el('li', '', undefined, $('pi-uploads'));
+      el('span', 'x', f.name, li);
+      const bar = el('span', 'bar', undefined, li); const fill = el('i', '', undefined, bar);
+      await new Promise<void>((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/vault/upload?path=${encodeURIComponent(into)}&name=${encodeURIComponent(f.name)}`);
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.upload.onprogress = (p) => { if (p.lengthComputable) fill.style.width = `${(p.loaded / p.total) * 100}%`; };
+        const done = (okay: boolean) => { bar.remove(); el('span', 'tag', okay ? 'ON THE PI' : 'FAILED', li); resolve(); };
+        xhr.onload = () => { done(xhr.status === 200); if (xhr.status !== 200) { try { toast(JSON.parse(xhr.responseText).error); } catch { /* fine */ } } };
+        xhr.onerror = () => done(false);
+        xhr.send(f);
+      });
+    }
+    void loadPi();
   });
 
   // ---- notifications ---------------------------------------------------------------------------------------------------

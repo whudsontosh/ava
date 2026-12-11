@@ -4,6 +4,7 @@
 //   hold Ctrl+Alt       talk                       Ctrl+Alt+S     hide / show what's drawn
 //   Ctrl+Alt+Space      open the panel             Esc            stop / clear
 import './migrate-first'; // Ghostline → Ava: must run before any other module touches the data folder
+import os from 'node:os';
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
 import path from 'node:path';
 import { finishRename } from './rename';
@@ -29,6 +30,7 @@ import { available as win32Available } from './win32';
 import { promoteTrayIcon } from './wintray';
 import QRCode from 'qrcode';
 import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, serverNonce, startPhoneServer, stopPhoneServer } from './phone';
+import { forgetVault, pairVault, vaultStatus } from './vault';
 import { cleanUrl, forgetTunnelToken, onTunnelChange, saveTunnelToken, startTunnel, stopTunnel, tunnelState } from './cloudflare';
 import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevice, shareDir } from './phonePush';
 import { tailscaleFunnel, tailscaleFunnelOff, tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
@@ -92,6 +94,7 @@ function start() {
     clipboard: () => void openClipboardPrompt(),
     maps: () => openMindmaps(),
     projects: (id) => openProjects(id),
+    storage: () => { if (getSettings().vaultAddress) void shell.openPath(shareDir('From Pi')); else showPanel(); },
     map: (id) => openMindmaps(id),
     apps: () => { if (getSettings().allowControl) void openAtCursor(); else showPanel(); },
     screentext: () => void openAtCursor(),
@@ -461,6 +464,14 @@ function wireIpc() {
   ipcMain.handle('mcp:import', () => { const r = importFromClaudeDesktop(); if (r.added.length) restartAgent(); return r; });
   ipcMain.on('mcp:open', () => openMcpFile());
   ipcMain.handle('phone:state', () => phoneState());
+  ipcMain.handle('vault:state', (_e, fresh: unknown) => vaultStatus(!!fresh));
+  ipcMain.handle('vault:pair', async (_e, address: unknown, code: unknown) => {
+    const r = await pairVault(String(address ?? ''), String(code ?? ''), `Ava on ${os.hostname()}`);
+    if (!r.ok) return { ...(await vaultStatus(true)), error: r.error };
+    return vaultStatus(true);
+  });
+  ipcMain.handle('vault:forget', async () => { await forgetVault(); return vaultStatus(true); });
+  ipcMain.on('vault:openFolder', () => { void shell.openPath(shareDir('From Pi')); });
   ipcMain.handle('phone:set', async (_e, key: unknown, value: unknown) => {
     if (key === 'on') {
       updateSettings({ phoneOn: !!value });

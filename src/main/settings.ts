@@ -51,6 +51,9 @@ export interface Settings {
   phonePort: number;
   /** How the phone reaches Ava: a Cloudflare Tunnel Ava runs itself, Tailscale Funnel (public, no Tailscale on the phone), or Tailscale Serve. */
   phoneVia: 'cloudflare' | 'tailscale' | 'funnel';
+  /** The paired Pi storage (Ava Vault) as host:port, and its name; '' when there is none. */
+  vaultAddress: string;
+  vaultName: string;
   /** The Cloudflare Tunnel's public address, e.g. https://ava.example.com (its token is a DPAPI secret). */
   phoneUrl: string;
   /** Say "Hey Ava" to start a conversation (listened for on this PC by Windows' speech recognition). */
@@ -98,6 +101,8 @@ const DEFAULTS: Settings = {
   phonePort: 47123,
   phoneVia: 'funnel',
   phoneUrl: '',
+  vaultAddress: '',
+  vaultName: '',
   wakeWord: false,
   wakeMuted: false,
   wakeSensitivity: 'normal',

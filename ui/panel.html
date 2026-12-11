@@ -228,6 +228,30 @@
           <p class="state" id="cal-state"></p>
         </section>
 
+        <section class="block" id="vault-block">
+          <h2>STORAGE</h2>
+          <p class="dim small">Keep files on a Raspberry Pi (or spare Linux PC) at home. Ava can find, read, save and organize them, and your phone can reach them through Ava. Nothing on the Pi is open to the internet.</p>
+          <div id="vault-setup">
+            <ol class="ph-steps">
+              <li><b>On the Pi</b> (Raspberry Pi OS, with a USB drive plugged in), open a terminal and run:
+                <code class="cmd" id="vault-cmd">curl -fsSL https://raw.githubusercontent.com/whudsontosh/ava/main/pi/install.sh | sudo bash</code>
+                <span class="row"><button class="btn" id="vault-copy">COPY</button></span>
+                It asks which drive to use, then shows an address and a code.</li>
+              <li><b>Enter them here.</b>
+                <input id="vault-addr" placeholder="Address, e.g. 192.168.1.50" autocomplete="off" spellcheck="false" />
+                <input id="vault-code" placeholder="Code, e.g. K7QM-2XPA-9f3c1e" autocomplete="off" spellcheck="false" />
+                <span class="row"><button class="btn primary" id="vault-pair">PAIR</button></span>
+              </li>
+            </ol>
+          </div>
+          <div id="vault-on" hidden>
+            <p class="vault-name"><b id="vault-name"></b> <span class="dim" id="vault-where"></span></p>
+            <div class="meter" id="vault-meter"><i></i></div>
+            <span class="row"><button class="btn" id="vault-test">CHECK</button><button class="btn" id="vault-open">OPEN FROM PI FOLDER</button><button class="btn" id="vault-forget">FORGET</button></span>
+          </div>
+          <p class="state" id="vault-state"></p>
+        </section>
+
         <section class="block" id="phone-block">
           <h2>PHONE</h2>
           <p class="dim small">Use Ava from your Android phone, anywhere: your Home, questions, notifications, files and a few PC controls. Only phones you pair can get in.</p>

@@ -48,6 +48,7 @@ function tools(gemini = false): HomeTool[] {
     { id: 'remind', name: 'Remind me', desc: 'Reminders and repeating tasks, in plain words.', group: 'Plan', status: 'ready' },
     { id: 'note', name: 'Quick note', desc: 'Saved instantly to the Notes map.', keys: sc.note ? k(sc.note) : undefined, group: 'Capture', status: 'ready' },
     { id: 'clipboard', name: 'Clipboard actions', desc: 'Summarize, rewrite, fix, translate or reply to what you copied.', keys: sc.clipboard ? k(sc.clipboard) : undefined, group: 'Capture', status: 'ready' },
+    { id: 'storage', name: 'Pi storage', desc: s.vaultAddress ? `Files on ${s.vaultName || 'your Pi'}: ask Ava to find, read, save or sort them. Opens the From Pi folder.` : 'Keep files on a Raspberry Pi at home that Ava can find, read and organize. Set it up in Settings → Storage.', group: 'Capture', status: s.vaultAddress ? 'ready' : 'off' },
     { id: 'projects', name: 'Projects', desc: 'Long chats with their own instructions, notes, files and memory. They pick up where you left off.', group: 'Capture', status: 'ready' },
     { id: 'maps', name: 'Mind maps', desc: 'Maps you keep, edit and grow with Ava.', group: 'Capture', status: 'ready' },
     { id: 'apps', name: 'Use my apps', desc: 'Ava clicks, types and drags in your apps (asks first, Esc stops).', group: 'Automate', status: s.allowControl && handsAvailable() ? 'ready' : 'off' },
