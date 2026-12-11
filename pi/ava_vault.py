@@ -794,6 +794,19 @@ def lan_ip():
         s.close()
 
 
+def tailscale_ip():
+    """This Pi's Tailscale address (100.x.y.z), if Tailscale is installed and connected."""
+    exe = shutil.which("tailscale")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=5)
+        ip = r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
+        return ip or None
+    except Exception:
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser(description="Ava Vault: file storage for Ava")
     ap.add_argument("command", choices=["serve", "pair", "status", "unpair"])
@@ -807,8 +820,12 @@ def main():
         ensure_cert(cfg)
         code = new_pair_code(cfg)
         data = cfg.load()
-        host = f"{lan_ip()}:{data['port']}" if int(data["port"]) != 443 else lan_ip()
-        print(f"\n  In Ava on your PC: Settings → Storage → ADD A PI, then enter\n\n    Address:  {host}\n    Code:     {code}\n\n  The code works once, for 30 minutes.\n")
+        ts = tailscale_ip()
+        host = f"{ts or lan_ip()}:{data['port']}"
+        print(f"\n  In Ava on your PC: Settings → Storage, then enter\n\n    Address:  {host}\n    Code:     {code}\n")
+        if ts:
+            print(f"  That's the Pi's Tailscale address: it works wherever the Pi and your PC are connected.\n  (On the same home network, {lan_ip()}:{data['port']} works too.)\n")
+        print("  The code works once, for 30 minutes.\n")
         return None
     if a.command == "unpair":
         data = cfg.load()
@@ -820,7 +837,9 @@ def main():
     data = cfg.load()
     du = shutil.disk_usage(data["root"]) if os.path.isdir(data["root"]) else None
     print(f"Ava Vault {VERSION}\n  Storage: {data['root']}" + (f" ({du.free / 1e9:.1f} GB free of {du.total / 1e9:.1f} GB)" if du else " (missing!)"))
-    print(f"  Address: {lan_ip()}:{data['port']}\n  Paired:  " + (", ".join(f"{d['name']} ({d['id']})" for d in data["devices"]) or "nothing yet (run: sudo ava-vault pair)"))
+    ts = tailscale_ip()
+    print(f"  Address: {lan_ip()}:{data['port']}" + (f"  ·  Tailscale: {ts}:{data['port']}" if ts else ""))
+    print("  Paired:  " + (", ".join(f"{d['name']} ({d['id']})" for d in data["devices"]) or "nothing yet (run: sudo ava-vault pair)"))
     return None
 
 

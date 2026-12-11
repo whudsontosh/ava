@@ -19,6 +19,25 @@ to, and that your phone can reach through Ava.
 Give the Pi a fixed address in your router (a "DHCP reservation") so Ava always finds it. If the address changes
 anyway, Ava tries the Pi's name (`raspberrypi.local`) by itself.
 
+### On a campus or shared network
+
+University and shared Wi-Fi usually stops devices from reaching each other, so `ssh pi@raspberrypi.local` fails and
+Ava couldn't reach the Pi either. Two steps get around it:
+
+1. **To get in the first time**, connect the Pi straight to your PC with an Ethernet cable (the Pi keeps its Wi-Fi
+   for internet) and run `ssh yourname@raspberrypi.local` on the PC.
+2. **Install Tailscale on the Pi** (your PC already has it if you use the Funnel phone option), signed in to the same
+   account:
+
+   ```
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+   Open the link it prints, sign in, then run the installer above. It shows the Pi's Tailscale address
+   (`100.x.y.z`); pair with that, and unplug the cable. If Tailscale was added after Ava Vault, run
+   `sudo ava-vault pair` for a new code with the Tailscale address.
+
 ## On the Pi
 
 | Command | What it does |

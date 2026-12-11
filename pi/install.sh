@@ -179,8 +179,8 @@ systemctl restart ava-vault
 
 # Firewall (only if ufw is on): allow the home network.
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do ufw allow from "$net" to any port "$PORT" proto tcp >/dev/null; done
-  note "Opened port $PORT in the firewall for your home network."
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 100.64.0.0/10; do ufw allow from "$net" to any port "$PORT" proto tcp >/dev/null; done
+  note "Opened port $PORT in the firewall for your home network and Tailscale."
 fi
 
 for _ in $(seq 1 20); do
@@ -192,5 +192,10 @@ curl -fsk "https://127.0.0.1:$PORT/info" >/dev/null 2>&1 || { journalctl -u ava-
 say "Done. Ava Vault is running and starts by itself."
 /usr/local/bin/ava-vault pair
 note "Lost the code? Run:  sudo ava-vault pair     ·  Check it:  sudo ava-vault status"
-note "Tip: give this Pi a fixed address in your router (a 'DHCP reservation'), so Ava always finds it."
+if ! command -v tailscale >/dev/null; then
+  note "On a campus or shared network, your PC may not be able to reach the Pi directly. Install Tailscale here"
+  note "(curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up), then run: sudo ava-vault pair"
+else
+  note "Tip: at home, give this Pi a fixed address in your router (a 'DHCP reservation')."
+fi
 echo
