@@ -230,8 +230,22 @@
 
         <section class="block" id="phone-block">
           <h2>PHONE</h2>
-          <p class="dim small">Use Ava from your Android phone, anywhere: your Home, questions, notifications, files and a few PC controls. It travels over Tailscale, a free private network between your own devices, so nothing is open to the internet.</p>
+          <p class="dim small">Use Ava from your Android phone, anywhere: your Home, questions, notifications, files and a few PC controls. Only phones you pair can get in.</p>
           <label class="tog"><span>Use Ava on my phone</span><input type="checkbox" id="ph-on" /><i></i></label>
+          <div class="seg ph-via" id="ph-via" hidden role="radiogroup" aria-label="How the phone reaches Ava">
+            <button data-via="cloudflare" role="radio">CLOUDFLARE TUNNEL</button>
+            <button data-via="tailscale" role="radio">TAILSCALE</button>
+          </div>
+          <ol class="ph-steps" id="ph-cf" hidden>
+            <li id="ph-c1"><b>Make a tunnel in Cloudflare.</b> With your domain on Cloudflare: Networking → Tunnels → Create Tunnel (name it Ava), then copy the long token (starts with eyJ) from the install command. <button class="link" id="ph-cf-open">Open Cloudflare</button></li>
+            <li id="ph-c2"><b>Add a route</b> on that tunnel: Routes → Add route → Published application, a hostname like <i>ava</i> on your domain, service URL <code id="ph-cf-svc">http://localhost:47123</code>.</li>
+            <li id="ph-c3"><b>Give Ava the token and the address.</b>
+              <input id="ph-cf-token" type="password" placeholder="Tunnel token (eyJ…)" autocomplete="off" spellcheck="false" />
+              <input id="ph-cf-url" placeholder="Address, e.g. ava.yourdomain.com" autocomplete="off" spellcheck="false" />
+              <span class="row"><button class="btn primary" id="ph-cf-save">CONNECT</button><button class="btn" id="ph-cf-check">CHECK ADDRESS</button><button class="btn" id="ph-cf-forget" hidden>FORGET TOKEN</button></span>
+            </li>
+            <li id="ph-c4"><b>Pair your phone.</b> Scan the code with the phone's camera, then install the app (or choose Add to Home screen in Chrome). <button class="btn primary" id="ph-pair-cf">PAIR A PHONE</button></li>
+          </ol>
           <ol class="ph-steps" id="ph-steps" hidden>
             <li id="ph-s1"><b>Install Tailscale</b> on this PC and your phone, and sign in to both with the same account. <button class="link" id="ph-get">Get Tailscale</button></li>
             <li id="ph-s2"><b>Give Ava an address</b> on your private network. <button class="btn" id="ph-serve">SET UP ADDRESS</button></li>

@@ -81,6 +81,19 @@ jobs:
           ./native/smoke-ocr.ps1 -Dir assets
           ./native/smoke-wake.ps1 -Dir assets
 
+      # Cloudflare's tunnel program (Apache-2.0), for the phone connection without Tailscale. Only bundled if its
+      # Authenticode signature is valid and from Cloudflare.
+      - name: Bundle cloudflared
+        if: steps.plan.outputs.mode != 'skip'
+        shell: pwsh
+        run: |
+          $out = 'assets/cloudflared.exe'
+          Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile $out
+          $sig = Get-AuthenticodeSignature $out
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Cloudflare') { Write-Error "cloudflared signature: $($sig.Status) $($sig.SignerCertificate.Subject)"; exit 1 }
+          $v = & $out --version
+          Write-Output "::notice::Bundled $v (signed by $($sig.SignerCertificate.Subject -replace ',.*$',''))"
+
       - name: Add the update token
         if: steps.plan.outputs.mode != 'skip'
         shell: bash

@@ -196,6 +196,12 @@ body.still *, body.still *::before, body.still *::after { animation-play-state: 
 .ph-steps li .link { margin: 0 0 0 4px; }
 .ph-steps li[aria-disabled="true"] { opacity: .5; }
 .ph-steps li[aria-disabled="true"] .btn { pointer-events: none; }
+.ph-via { grid-template-columns: 1fr 1fr; margin: 10px 0 0; }
+.ph-steps li input { display: block; width: 100%; margin-top: 7px; padding: 6px 8px; background: rgba(2, 10, 11, .7); border: 1px solid var(--line-hi); color: var(--ink); font: 12px var(--font-body); }
+.ph-steps li .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.ph-steps li .row .btn { margin-top: 0; }
+.ph-steps li code { font: 11px var(--font-mono); color: var(--ai); }
+#ph-c3.done .btn { display: block; }
 .ph-qr { display: grid; justify-items: center; gap: 6px; margin: 10px 0; padding: 12px; border: 1px solid var(--accent); background: var(--panel); }
 .ph-qr img { width: 200px; height: 200px; image-rendering: pixelated; }
 .ph-qr p { text-align: center; }

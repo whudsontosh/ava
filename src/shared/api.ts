@@ -158,6 +158,12 @@ export interface GhostApi {
   /** Ava on your phone (Settings → Phone). */
   phone(): Promise<PhoneState>;
   phoneSet(key: 'on' | 'notify', value: boolean): Promise<PhoneState>;
+  phoneSet(key: 'via', value: 'cloudflare' | 'tailscale'): Promise<PhoneState>;
+  /** Save the Cloudflare tunnel's token and/or its public address, then (re)connect. */
+  phoneTunnel(token: string | null, address: string | null): Promise<PhoneState & { error?: string }>;
+  phoneTunnelForget(): Promise<PhoneState>;
+  /** Check the public address leads back to this Ava. */
+  phoneCheck(): Promise<PhoneState>;
   /** Run "tailscale serve" so the phone has an HTTPS address. */
   phoneServe(): Promise<PhoneState & { output?: string }>;
   /** A one-time pairing link and its QR code. */
@@ -175,6 +181,10 @@ export interface PhoneState {
   up: boolean;
   port: number;
   tailscale: { installed: boolean; running: boolean; dnsName: string; serving: boolean; url: string; message: string; loginUrl?: string };
+  /** How the phone reaches Ava, and the address it uses ('' until ready). */
+  via: 'cloudflare' | 'tailscale';
+  url: string;
+  tunnel: { status: 'off' | 'no-program' | 'no-token' | 'starting' | 'connected' | 'error'; message: string; hasToken: boolean; program: boolean; connections: number; tunnelId?: string; url: string; check: { ok: boolean; message: string; at: number } | null };
   devices: { id: string; name: string; created: number; lastSeen: number; push: boolean; connected: boolean }[];
   folder: string;
 }

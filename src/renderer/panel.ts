@@ -393,7 +393,21 @@
     $<HTMLInputElement>('ph-on').checked = p.on;
     $<HTMLInputElement>('ph-notify').checked = p.notify;
     const ts = p.tailscale;
-    $('ph-steps').hidden = !p.on;
+    const cf = p.via === 'cloudflare';
+    $('ph-via').hidden = !p.on;
+    document.querySelectorAll<HTMLButtonElement>('#ph-via button').forEach((b) => { const on = b.dataset.via === p.via; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    $('ph-cf').hidden = !p.on || !cf;
+    $('ph-steps').hidden = !p.on || cf;
+    $('ph-cf-svc').textContent = `http://localhost:${p.port}`;
+    const t = p.tunnel;
+    $('ph-cf-forget').hidden = !t.hasToken;
+    $<HTMLInputElement>('ph-cf-token').placeholder = t.hasToken ? `Token saved${t.tunnelId ? ` (tunnel ${t.tunnelId.slice(0, 8)}…)` : ''}. Paste a new one to replace it.` : 'Tunnel token (eyJ…)';
+    const urlIn = $<HTMLInputElement>('ph-cf-url');
+    if (document.activeElement !== urlIn && !urlIn.value) urlIn.value = t.url.replace('https://', '');
+    $('ph-c1').classList.toggle('done', t.hasToken);
+    $('ph-c2').classList.toggle('done', !!t.check?.ok);
+    $('ph-c3').classList.toggle('done', t.status === 'connected' && !!t.url);
+    $('ph-c4').setAttribute('aria-disabled', String(t.status !== 'connected' || !t.url || !p.up));
     $('ph-more').hidden = !p.on || !p.devices.length;
     const s1 = ts.installed && ts.running, s2 = s1 && ts.serving;
     $('ph-s1').classList.toggle('done', s1);
@@ -403,6 +417,11 @@
     const st = $('ph-state');
     st.className = 'state';
     if (!p.on) st.textContent = '';
+    else if (cf && p.up) {
+      const ok = t.status === 'connected';
+      st.className = ok && t.check?.ok ? 'state ok' : t.status === 'starting' ? 'state wait' : 'state';
+      st.textContent = (ok && t.check ? t.check.message : t.message || (ok ? 'TUNNEL CONNECTED' : 'NOT CONNECTED')).toUpperCase();
+    }
     else if (!p.up) st.textContent = `AVA COULD NOT START ITS PHONE SERVER ON PORT ${p.port}. ANOTHER APP MAY BE USING IT.`;
     else if (!s1) st.textContent = (ts.message || 'TAILSCALE IS NOT RUNNING').toUpperCase();
     else if (!s2) st.textContent = 'TAILSCALE IS ON. NEXT, SET UP THE ADDRESS.';
@@ -428,6 +447,21 @@
   });
   $<HTMLInputElement>('ph-notify').addEventListener('change', async (e) => showPhone(await g.phoneSet('notify', (e.target as HTMLInputElement).checked)));
   $('ph-get').addEventListener('click', () => window.open('https://tailscale.com/download/windows'));
+  document.querySelectorAll<HTMLButtonElement>('#ph-via button').forEach((b) => b.addEventListener('click', async () => showPhone(await g.phoneSet('via', b.dataset.via as 'cloudflare' | 'tailscale'))));
+  $('ph-cf-open').addEventListener('click', () => window.open('https://dash.cloudflare.com/'));
+  $('ph-cf-save').addEventListener('click', async () => {
+    const tok = $<HTMLInputElement>('ph-cf-token'), url = $<HTMLInputElement>('ph-cf-url');
+    const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'CONNECTING TO CLOUDFLARE';
+    const r = await g.phoneTunnel(tok.value.trim() || null, url.value.trim() || null);
+    tok.value = '';
+    showPhone(r);
+    if (r.error) { st.className = 'state'; st.textContent = r.error.toUpperCase(); return; }
+    // Give the tunnel a moment, then check the address end to end.
+    setTimeout(async () => showPhone(await g.phoneCheck()), 4000);
+  });
+  $('ph-cf-check').addEventListener('click', async () => { const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'CHECKING THE ADDRESS'; showPhone(await g.phoneCheck()); });
+  $('ph-cf-forget').addEventListener('click', async () => showPhone(await g.phoneTunnelForget()));
+  $('ph-pair-cf').addEventListener('click', () => $('ph-pair').click());
   $('ph-serve').addEventListener('click', async () => {
     const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'SETTING UP THE ADDRESS';
     const r = await g.phoneServe();

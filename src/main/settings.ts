@@ -49,6 +49,10 @@ export interface Settings {
   phoneOn: boolean;
   phoneNotify: boolean;
   phonePort: number;
+  /** How the phone reaches Ava: a Cloudflare Tunnel that Ava runs itself, or Tailscale Serve. */
+  phoneVia: 'cloudflare' | 'tailscale';
+  /** The Cloudflare Tunnel's public address, e.g. https://ava.example.com (its token is a DPAPI secret). */
+  phoneUrl: string;
   /** Say "Hey Ava" to start a conversation (listened for on this PC by Windows' speech recognition). */
   wakeWord: boolean;
   /** Wake word muted from the tray (stays muted until unmuted). */
@@ -92,6 +96,8 @@ const DEFAULTS: Settings = {
   phoneOn: false,
   phoneNotify: true,
   phonePort: 47123,
+  phoneVia: 'cloudflare',
+  phoneUrl: '',
   wakeWord: false,
   wakeMuted: false,
   wakeSensitivity: 'normal',
@@ -108,6 +114,8 @@ export function getSettings(): Settings {
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
     cache = { ...DEFAULTS, ...raw, shortcuts: { ...DEFAULT_SHORTCUTS, ...(raw && typeof raw.shortcuts === 'object' ? raw.shortcuts : {}) } };
+    // Phones already set up through Tailscale (before 1.4) keep working until you switch.
+    if (raw && raw.phoneVia === undefined && raw.phoneOn) cache!.phoneVia = 'tailscale';
   } catch {
     cache = { ...DEFAULTS };
   }

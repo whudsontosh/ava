@@ -22,6 +22,7 @@ import { saveNote } from './notes';
 import { avaTools, makeAllowMcp, runWorkflow, systemPromptText, toolContext } from './overlay';
 import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
 import { getSettings } from './settings';
+import { clientIp, Guard } from './guard';
 import { findWorkflow } from './workflows';
 import { ProjectChat } from './projectChat';
 import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
@@ -217,13 +218,30 @@ function sharePath(rel: string): string | null {
   return full.startsWith(root + path.sep) ? full : null;
 }
 
+const guard = new Guard();
+/** Changes every start: lets Ava check that its public address really leads back to this PC. */
+export const serverNonce = randomBytes(12).toString('hex');
+
 async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   const p = url.pathname;
   const m = req.method ?? 'GET';
+  if (p === '/api/ping') return json(res, 200, { ava: true, nonce: serverNonce });
+  const ip = clientIp(req.headers, req.socket.remoteAddress);
+  const lockedOut = () => {
+    const wait = guard.blocked(ip);
+    if (!wait) return false;
+    res.setHeader('Retry-After', String(wait));
+    json(res, 429, { error: `Too many wrong attempts. Try again in ${Math.ceil(wait / 60)} min.` });
+    return true;
+  };
   // Pairing is the only call without a token.
   if (p === '/api/pair' && m === 'POST') {
-    const b = await body(req);
-    if (!pairing || Date.now() > pairing.until || String(b.code ?? '') !== pairing.code) return json(res, 403, { error: 'That pairing code expired. Make a new one in Ava → Settings → Phone.' });
+    if (lockedOut()) return;
+    const b = await body(req, 10_000);
+    if (!pairing || Date.now() > pairing.until || String(b.code ?? '') !== pairing.code) {
+      if (guard.fail(ip)) log('phone: locked out', ip, 'after wrong pairing codes');
+      return json(res, 403, { error: 'That pairing code expired. Make a new one in Ava → Settings → Phone.' });
+    }
     pairing = null;
     const { device, token } = addDevice(String(b.name ?? 'Phone'));
     log('phone paired:', device.name);
@@ -231,7 +249,12 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
   }
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (p === '/api/events' || p === '/api/file' || p === '/api/screen' ? url.searchParams.get('token') : null);
   const dev = deviceForToken(token);
-  if (!dev) return json(res, 401, { error: 'not paired' });
+  if (!dev) {
+    if (lockedOut()) return;
+    if (guard.fail(ip)) log('phone: locked out', ip, 'after wrong tokens');
+    return json(res, 401, { error: 'not paired' });
+  }
+  guard.ok(ip);
   // Refuse cross-site requests from pages open in a browser on this PC.
   const origin = req.headers.origin;
   // Tailscale passes the phone's Host through (and adds X-Forwarded-Host); a page from anywhere else is refused.

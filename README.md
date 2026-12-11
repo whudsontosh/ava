@@ -56,15 +56,28 @@ screen, run workflows, open a link on the PC, get or set the PC clipboard, and l
 send photos and files from the phone into `%USERPROFILE%\Ava Share\From phone`, and download what's in Ava Share,
 including anything you ask Ava on the PC to "send to my phone".
 
-Setting it up takes three steps, shown in Settings → Phone:
+Settings → Phone offers two ways for the phone to reach Ava:
+
+**Cloudflare Tunnel** (1.4, no app needed on the phone besides Ava itself):
+
+1. Put a domain on Cloudflare (Cloudflare Registrar sells them at cost) and, in the dashboard, go to
+   **Networking → Tunnels → Create Tunnel**. Copy the long token (it starts with `eyJ`) from the install command;
+   don't run the command, Ava runs the tunnel itself with its bundled `cloudflared.exe`.
+2. On the tunnel, **Routes → Add route → Published application**: a hostname like `ava.yourdomain.com`, service URL
+   `http://localhost:47123`.
+3. Paste the token and the address into Settings → Phone and press **Connect**. Ava checks that the address leads
+   back to it, then **Pair a phone** works as below.
+
+**Tailscale** (as before; phones set up before 1.4 stay on it):
 
 1. Install [Tailscale](https://tailscale.com/download) (free) on the PC and the phone, and sign in to both with the
    same account. It's a private network between your own devices: nothing is opened to the internet.
 2. Press **Set up address**. Ava runs `tailscale serve`, which gives it an HTTPS address like
    `https://your-pc.your-tailnet.ts.net` that only your devices can reach. The first time, Tailscale may ask you to
    turn on HTTPS for your network; a page opens for that.
-3. Press **Pair a phone** and scan the code with the phone's camera. In Chrome, choose **Add to Home screen** (or
-   *Install app*) so Ava opens like an app, then tap **Turn on** for notifications.
+
+Then press **Pair a phone** and scan the code with the phone's camera. In Chrome, choose **Add to Home screen** (or
+*Install app*) so Ava opens like an app, then tap **Turn on** for notifications.
 
 Each phone gets its own key (only a hash of it is kept on the PC); unpair it in Settings → Phone. The PC has to be on
 and Ava running.
@@ -233,6 +246,8 @@ src/main/weather.ts     Open-Meteo weather (cached 15 min) and the moon
 src/main/phone.ts       the phone app's server (127.0.0.1 only): pairing, API, live events, the phone's conversation
 src/main/phonePush.ts   paired phones, notifications (Web Push), the Ava Share folder, send_to_phone
 src/main/tailscale.ts   finds Tailscale, reads its status, runs `tailscale serve`
+src/main/cloudflare.ts  Cloudflare Tunnel: runs the bundled cloudflared.exe with your tunnel token (the phone needs no VPN)
+src/main/guard.ts       locks out addresses that guess wrong tokens or pairing codes
 src/renderer/phone.ts   the phone app (ui/phone.html, phone.css, phone-sw.js)
 src/main/capture.ts     screenshots via Windows' own functions (the monitor under the mouse)
 native/                 C# source of the helpers; native/build.ps1 compiles them on GitHub's Windows runners
@@ -313,7 +328,11 @@ only. New UI should use the role variables in `ui/theme.css` (`--accent`, `--ai`
   go online. With a Gemini key, that conversation's audio streams to Google's Gemini Live and stops when the request
   goes to Claude (30 s at most). The key is encrypted with Windows (DPAPI) like the Anthropic key.
 - Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
-- The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only).
+- The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only) or
+  a Cloudflare Tunnel (HTTPS through Cloudflare, which can see the traffic like any HTTPS proxy; nothing on the PC
+  listens to the internet). With the tunnel the address is public, so an address that sends 10 wrong keys or pairing
+  codes in 15 minutes is locked out for 15 minutes, and a flood from many addresses locks out everyone not paired.
+  The tunnel token is encrypted with Windows (DPAPI) and passed to cloudflared in its environment, not its command line.
   Pairing codes work once, for 10 minutes. Every request needs the phone's key; keys are stored hashed and can be
   revoked. Uploads only go into Ava Share\From phone (2 GB cap, never overwriting), downloads only come from Ava
   Share, and the phone's questions follow the same asks-first rules as on the PC, with the Allow? cards on the phone.

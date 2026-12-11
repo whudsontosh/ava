@@ -4,7 +4,7 @@
 //   hold Ctrl+Alt       talk                       Ctrl+Alt+S     hide / show what's drawn
 //   Ctrl+Alt+Space      open the panel             Esc            stop / clear
 import './migrate-first'; // Ghostline → Ava: must run before any other module touches the data folder
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
 import path from 'node:path';
 import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
@@ -28,7 +28,8 @@ import { checkNow, installNow, onUpdateChange, startUpdater, updateState } from 
 import { available as win32Available } from './win32';
 import { promoteTrayIcon } from './wintray';
 import QRCode from 'qrcode';
-import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, startPhoneServer, stopPhoneServer } from './phone';
+import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, serverNonce, startPhoneServer, stopPhoneServer } from './phone';
+import { cleanUrl, forgetTunnelToken, onTunnelChange, saveTunnelToken, startTunnel, stopTunnel, tunnelState } from './cloudflare';
 import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevice, shareDir } from './phonePush';
 import { tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
 import { applyWake, setWakeHandlers, stopWake, wakeAvailable, wakeStateText } from './wake';
@@ -112,7 +113,8 @@ function start() {
   onWorkflowsChange(() => { toPanel('wf:changed'); rebuildTrayMenu(); });
   onDevicesChange(() => toPanel('phone:changed'));
   onConnectionsChange(() => toPanel('phone:changed'));
-  if (getSettings().phoneOn) startPhoneServer();
+  if (getSettings().phoneOn) { startPhoneServer(); if (getSettings().phoneVia === 'cloudflare') void startTunnel(); }
+  onTunnelChange(() => toPanel('phone:changed'));
   // "Hey Ava": a conversation starts when the listener hears it.
   setWakeHandlers((e) => void startTalk(e), () => { rebuildTrayMenu(); toPanel('voice:changed'); });
   applyWake();
@@ -323,14 +325,43 @@ function panelSettings(): PanelSettings {
   };
 }
 
+/** The address the phone uses: the Cloudflare one you set, or Tailscale's. '' until it's ready. */
+function phoneAddress(): string {
+  const s = getSettings();
+  if (s.phoneVia === 'cloudflare') return s.phoneUrl;
+  return tsCache?.state.serving ? tsCache.state.url : '';
+}
+
+/** Check that the public address really leads to this Ava (through Cloudflare and back). */
+let lastCheck: { ok: boolean; message: string; at: number } | null = null;
+async function checkAddress(): Promise<{ ok: boolean; message: string; at: number }> {
+  const u = getSettings().phoneUrl;
+  if (!u) return (lastCheck = { ok: false, message: 'Type your address first (the hostname you gave the tunnel in Cloudflare).', at: Date.now() });
+  try {
+    const r = await net.fetch(`${u}/api/ping`, { cache: 'no-store', signal: AbortSignal.timeout(12_000) } as RequestInit);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.nonce === serverNonce) lastCheck = { ok: true, message: `Working: ${u} leads to this Ava.`, at: Date.now() };
+    else if (r.ok && j.ava) lastCheck = { ok: false, message: `${u} leads to a different Ava (another PC?).`, at: Date.now() };
+    else if (r.status === 502 || r.status === 530) lastCheck = { ok: false, message: `Cloudflare answered ${r.status}: the tunnel isn't connected, or the route's service URL isn't http://localhost:${getSettings().phonePort}.`, at: Date.now() };
+    else lastCheck = { ok: false, message: `${u} answered ${r.status}. Check the route in Cloudflare points to http://localhost:${getSettings().phonePort}.`, at: Date.now() };
+  } catch (e) {
+    lastCheck = { ok: false, message: `Couldn't reach ${u} (${e instanceof Error ? e.message : String(e)}). New addresses can take a few minutes to work.`, at: Date.now() };
+  }
+  return lastCheck;
+}
+
 // Tailscale's state is read by running its command line, so it is reused for a few seconds.
 let tsCache: { at: number; state: TailscaleState } | null = null;
 async function phoneState(fresh = false): Promise<PhoneState> {
   const s = getSettings();
-  if (fresh || !tsCache || Date.now() - tsCache.at > 5000) tsCache = { at: Date.now(), state: await tailscaleState(s.phonePort) };
+  // Tailscale is only asked when it's the chosen way (running tailscale.exe isn't free).
+  if (s.phoneVia === 'tailscale' && (fresh || !tsCache || Date.now() - tsCache.at > 5000)) tsCache = { at: Date.now(), state: await tailscaleState(s.phonePort) };
+  tsCache ??= { at: 0, state: { installed: false, running: false, dnsName: '', serving: false, url: '', message: '' } };
   const live = new Set(connectedPhones());
+  const tunnel = await tunnelState();
   return {
     on: s.phoneOn, notify: s.phoneNotify, up: phoneServerUp(), port: s.phonePort, tailscale: tsCache.state, folder: shareDir(),
+    via: s.phoneVia, url: phoneAddress(), tunnel: { ...tunnel, url: s.phoneUrl, check: lastCheck },
     devices: listDevices().map((d) => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen, push: !!d.push, connected: live.has(d.id) })),
   };
 }
@@ -432,7 +463,13 @@ function wireIpc() {
   ipcMain.handle('phone:set', (_e, key: unknown, value: unknown) => {
     if (key === 'on') {
       updateSettings({ phoneOn: !!value });
-      if (value) startPhoneServer(); else stopPhoneServer();
+      if (value) { startPhoneServer(); if (getSettings().phoneVia === 'cloudflare') void startTunnel(); }
+      else { stopPhoneServer(); stopTunnel(); }
+    }
+    if (key === 'via') {
+      const via = value === 'tailscale' ? 'tailscale' : 'cloudflare';
+      updateSettings({ phoneVia: via });
+      if (via === 'cloudflare' && getSettings().phoneOn) void startTunnel(); else stopTunnel();
     }
     if (key === 'notify') updateSettings({ phoneNotify: !!value });
     return phoneState(true);
@@ -442,11 +479,35 @@ function wireIpc() {
     tsCache = { at: Date.now(), state: r };
     return { ...(await phoneState()), output: r.output };
   });
+  ipcMain.handle('phone:tunnel', async (_e, token: unknown, address: unknown) => {
+    const url = cleanUrl(String(address ?? ''));
+    if (address !== undefined && address !== null && String(address).trim() && !url) return { ...(await phoneState()), error: "That address doesn't look right. It's like ava.yourdomain.com." };
+    if (url !== null) updateSettings({ phoneUrl: url });
+    if (typeof token === 'string' && token.trim()) {
+      const r = await saveTunnelToken(token);
+      if (!r.ok) return { ...(await phoneState()), error: r.error };
+      stopTunnel();
+    }
+    if (getSettings().phoneOn) await startTunnel();
+    return phoneState();
+  });
+  ipcMain.handle('phone:tunnelForget', async () => { forgetTunnelToken(); return phoneState(); });
+  ipcMain.handle('phone:check', async () => { await checkAddress(); return phoneState(); });
   ipcMain.handle('phone:pair', async () => {
-    const ts = await tailscaleState(getSettings().phonePort);
     if (!phoneServerUp()) return { error: 'Turn on "Use Ava on my phone" first.' };
-    if (!ts.serving || !ts.url) return { error: ts.message || 'Set up the phone address first.' };
-    const url = `${ts.url}/#pair=${newPairCode()}`;
+    let base = '';
+    if (getSettings().phoneVia === 'cloudflare') {
+      const t = await tunnelState();
+      if (t.status !== 'connected') return { error: t.message || 'Connect the tunnel first.' };
+      const c = await checkAddress();
+      if (!c.ok) return { error: c.message };
+      base = getSettings().phoneUrl;
+    } else {
+      const ts = await tailscaleState(getSettings().phonePort);
+      if (!ts.serving || !ts.url) return { error: ts.message || 'Set up the phone address first.' };
+      base = ts.url;
+    }
+    const url = `${base}/#pair=${newPairCode()}`;
     const qr = await QRCode.toDataURL(url, { margin: 1, width: 280, color: { dark: '#0a0f14', light: '#e8f6ff' } });
     return { url, qr, until: Date.now() + 10 * 60_000 };
   });
