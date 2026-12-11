@@ -23,6 +23,7 @@ import { avaTools, makeAllowMcp, runWorkflow, systemPromptText, toolContext } fr
 import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
 import { getSettings } from './settings';
 import { clientIp, Guard } from './guard';
+import { assetLinks } from './assetlinks';
 import { findWorkflow } from './workflows';
 import { ProjectChat } from './projectChat';
 import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
@@ -164,6 +165,11 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
   if (p === '/sw.js') {
     headers(res, TYPES['.js'], { 'Service-Worker-Allowed': '/' });
     res.end(await fs.promises.readFile(path.join(ROOT, 'ui', 'phone-sw.js')));
+    return true;
+  }
+  if (p === '/.well-known/assetlinks.json') {
+    headers(res, 'application/json');
+    res.end(JSON.stringify(assetLinks()));
     return true;
   }
   if (p === '/manifest.webmanifest') {

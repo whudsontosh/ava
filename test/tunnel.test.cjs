@@ -112,6 +112,12 @@ sleep 30
   assert.equal(st.getSettings().phoneVia, 'tailscale');
   assert.equal(st.DEFAULTS?.phoneVia ?? 'funnel', 'funnel');
 
+  // The Android app's asset links: must match ava-android's signing key.
+  const al = require('../dist/main/assetlinks.js').assetLinks();
+  assert.equal(al[0].target.package_name, 'io.github.whudsontosh.ava');
+  assert.ok(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(al[0].target.sha256_cert_fingerprints[0]));
+  assert.deepEqual(al[0].relation, ['delegate_permission/common.handle_all_urls']);
+
   console.log('tunnel ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

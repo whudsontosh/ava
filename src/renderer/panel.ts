@@ -473,6 +473,7 @@
   $('ph-cf-forget').addEventListener('click', async () => showPhone(await g.phoneTunnelForget()));
   $('ph-pair-cf').addEventListener('click', () => $('ph-pair').click());
   $('ph-pair-fn').addEventListener('click', () => $('ph-pair').click());
+  document.querySelectorAll('.ph-app').forEach((b) => b.addEventListener('click', () => window.open('https://github.com/whudsontosh/ava-android/releases/latest')));
   $('ph-fn-get').addEventListener('click', () => window.open('https://tailscale.com/download/windows'));
   $('ph-fn-on').addEventListener('click', async () => {
     const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'TURNING ON THE PUBLIC ADDRESS';

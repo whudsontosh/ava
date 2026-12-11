@@ -83,8 +83,10 @@ Settings → Phone offers three ways for the phone to reach Ava:
    `https://your-pc.your-tailnet.ts.net` that only your devices can reach. The first time, Tailscale may ask you to
    turn on HTTPS for your network; a page opens for that.
 
-Then press **Pair a phone** and scan the code with the phone's camera. In Chrome, choose **Add to Home screen** (or
-*Install app*) so Ava opens like an app, then tap **Turn on** for notifications.
+Then press **Pair a phone**. Install [Ava for Android](https://github.com/whudsontosh/ava-android/releases/latest)
+on the phone, open it and tap **Scan pairing code**. (Or scan the code with the phone's camera and, in Chrome, choose
+**Add to Home screen**.) Tap **Turn on** for notifications. Ava serves `/.well-known/assetlinks.json` so Chrome lets
+the app show it full screen.
 
 Each phone gets its own key (only a hash of it is kept on the PC); unpair it in Settings → Phone. The PC has to be on
 and Ava running.
