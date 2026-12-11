@@ -2,10 +2,9 @@
 // starts and every few hours, downloads a new version quietly, then offers "Restart to update" (it also installs
 // itself the next time you quit).
 //
-// The repo is private, so the updater needs a read-only token to see its releases. The release build writes it to
-// resources/update-token (from the UPDATE_TOKEN secret in GitHub Actions); it's never in the source code. Use a
-// fine-grained token limited to this one repo with read-only "Contents" access, so even if someone pulled it out of
-// the installed app it couldn't change anything.
+// The repo is public, so updates need no token. (A build with resources/update-token, from an UPDATE_TOKEN secret in
+// GitHub Actions, still reads a private repo's releases with it; anything baked into an installer can be pulled out of
+// it, so only ever use a fine-grained, read-only token limited to the one repo.)
 import { app, BrowserWindow, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,14 +38,10 @@ function readToken(): string | null {
 export function startUpdater() {
   if (!app.isPackaged) return;
   const token = readToken();
-  if (!token) {
-    set({ status: 'disabled', message: 'This build has no update token, so it can\'t check the private repo for updates.' });
-    return;
-  }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { autoUpdater } = require('electron-updater') as typeof import('electron-updater');
   updater = autoUpdater;
-  autoUpdater.setFeedURL({ provider: 'github', owner: OWNER, repo: REPO, private: true, token });
+  autoUpdater.setFeedURL(token ? { provider: 'github', owner: OWNER, repo: REPO, private: true, token } : { provider: 'github', owner: OWNER, repo: REPO });
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('checking-for-update', () => set({ status: 'checking' }));
