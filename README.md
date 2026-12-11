@@ -26,6 +26,10 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   sliders, selecting text or cells, moving and resizing windows, drawing along a path), inside an app or anywhere
   on screen (taskbar, desktop). It puts your pointer back where it was after each click or drag. It asks before it uses each app,
   Esc stops it, and it never touches terminals, system tools, credential prompts, password managers or password fields.
+- **Projects** (panel → *Projects*, the tray, Home, or just ask "open my kitchen project"): long chats in a window
+  of their own. Each project keeps instructions for Claude, pinned notes, text files and its own memory of decisions,
+  and holds any number of chats. A chat is saved by Claude Code, so it carries on where you left off, even after a
+  restart; you can pick it up on your phone too (Ask tab → pick the project). Each project can use its own model.
 - **Walk you through things**: it rings the button to click, waits for you to click it, then points at the next step.
 - **Point at things** on your screen when you let it see it (Tab in the prompt, or Ctrl+Shift+A for an area).
 - **Remember** what you tell it, set **reminders**, run **scheduled tasks** ("every weekday at 8, summarize the
@@ -237,6 +241,9 @@ src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
 src/main/calendar.ts    schedule: iCal links (ical.js, repeats + time zones), reminders, events Claude passes in
 src/main/mindmaps.ts    saved mind maps (mindmaps/*.json): create, edit by id or text, outline for Claude
 src/main/mindmapWindow.ts  the Mind Maps window
+src/main/projects.ts    projects (projects/<id>/): instructions, notes, memory, files, chats and their messages
+src/main/projectChat.ts a conversation inside a project (saved Claude Code session, resumed later; window or phone)
+src/main/projectWindow.ts  the Projects window (ui/projects.html, src/renderer/projects.ts)
 src/main/history.ts     recent answers (history.json)
 src/main/memory.ts      facts, reminders, scheduled tasks, skills (memory.json) + the clock that fires them
 src/main/voice.ts       speech to text with Windows' recognizer
@@ -267,7 +274,7 @@ ui/overlay.css, panel.css  layouts
 docs/ROAMIES-GUIDE.md   where Roamies solves each feature on Windows
 ```
 
-Your data is in `%APPDATA%\Ava\` (`settings.json`, `secrets.json`, `calendars.json`, `mindmaps\`). Claude Code's sign-in is in `%USERPROFILE%\.claude`.
+Your data is in `%APPDATA%\Ava\` (`settings.json`, `secrets.json`, `calendars.json`, `mindmaps\`, `projects\`). Project chats are also saved by Claude Code under `%USERPROFILE%\.claude\projects`. Claude Code's sign-in is in `%USERPROFILE%\.claude`.
 **Use a specific model:** set `"modelOverride": "claude-opus-5-5"` (or any model id) in `settings.json` there and restart.
 
 ## Design direction

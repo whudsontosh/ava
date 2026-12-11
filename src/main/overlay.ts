@@ -30,6 +30,8 @@ import { classify, openTarget } from './tools';
 import { runStep } from './hands';
 import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, saveMap, type MapOp } from './mindmaps';
 import { onExpand, openMindmaps } from './mindmapWindow';
+import { openProjects } from './projectWindow';
+import { createProject, createThread, findProject, listProjects } from './projects';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
 import { stripWake } from './audio';
@@ -266,6 +268,21 @@ Steps: {do: open, target: url | app name | file/folder path} Â· {do: wait, ms} Â
         if (!t.trim()) return { text: 'Nothing to copy.', isError: true };
         await clipboard.writeText(t.slice(0, 200_000));
         return { text: `Copied ${t.length} characters to the clipboard.` };
+      },
+    },
+    {
+      name: 'open_project',
+      description: "Open Ava's Projects window (long chats that keep their own instructions, notes, files and memory), on a project by name if given. With create: true, a project of that name is made if none matches. Use when the user mentions one of their projects or wants a long-running chat about something.",
+      shape: (z) => ({ name: z.string().max(60).optional(), create: z.boolean().optional(), instructions: z.string().max(4000).optional().describe('For a new project: what it is about and how to work in it') }),
+      run(input) {
+        const i = input as { name?: string; create?: boolean; instructions?: string };
+        const all = listProjects();
+        if (!i.name?.trim()) { openProjects(); return { text: `Opened Projects. The user's projects: ${all.map((p) => p.name).join(', ') || 'none yet'}.` }; }
+        let p = findProject(i.name);
+        if (!p && i.create) { p = createProject(i.name, i.instructions ?? ''); createThread(p.id); }
+        if (!p) return { text: `No project called "${i.name}". Their projects: ${all.map((x) => x.name).join(', ') || 'none yet'}. Call again with create: true to make it.`, isError: true };
+        openProjects(p.id);
+        return { text: `Opened the project "${p.name}" in the Projects window.` };
       },
     },
     ...makeTools(ctx),

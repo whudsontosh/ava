@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ava · Projects</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="visuals.css" />
+  <link rel="stylesheet" href="projects.css" />
+</head>
+<body>
+  <header class="bar">
+    <img class="logo dark" src="mark-dark.svg" alt="" />
+    <h1>AVA <b>PROJECTS</b></h1>
+    <span class="crumb" id="crumb"></span>
+    <span class="win">
+      <button id="w-ctx" class="ctx-toggle" title="Show or hide the project's context" aria-label="Context">CONTEXT</button>
+      <button id="w-min" title="Minimise" aria-label="Minimise">—</button>
+      <button id="w-max" title="Maximise" aria-label="Maximise">▢</button>
+      <button id="w-close" class="close" title="Close" aria-label="Close">✕</button>
+    </span>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="side-head">
+        <span>PROJECTS</span>
+        <button class="btn" id="new-project">+ NEW</button>
+      </div>
+      <form class="new-form" id="new-form" hidden>
+        <input id="new-name" maxlength="60" placeholder="Project name" autocomplete="off" />
+        <div class="row"><button type="button" class="btn" id="new-cancel">CANCEL</button><button class="btn primary">CREATE</button></div>
+      </form>
+      <ul id="projects" class="list"></ul>
+
+      <div class="side-head chats-head" id="chats-head" hidden>
+        <span>CHATS</span>
+        <button class="btn" id="new-chat">+ NEW CHAT</button>
+      </div>
+      <ul id="chats" class="list chats"></ul>
+    </aside>
+
+    <section class="stage">
+      <div class="empty" id="empty">
+        <p>NO PROJECT OPEN</p>
+        <span>A project keeps its own instructions, notes, files and memory, and every chat in it carries on where you left off.</span>
+        <button class="btn primary" id="empty-new">START A PROJECT</button>
+      </div>
+
+      <div class="log" id="log" hidden></div>
+
+      <div class="status" id="status" hidden></div>
+      <form class="ask" id="ask" hidden>
+        <textarea id="ask-text" rows="1" placeholder="Message this project…  (Enter to send, Shift+Enter for a new line)" spellcheck="true"></textarea>
+        <button type="button" class="btn danger" id="stop" hidden>STOP</button>
+        <button class="btn primary" id="send">SEND</button>
+      </form>
+    </section>
+
+    <aside class="ctx" id="ctx" hidden>
+      <section>
+        <label for="p-name">NAME</label>
+        <input id="p-name" maxlength="60" autocomplete="off" />
+      </section>
+      <section>
+        <label for="p-speed">MODEL</label>
+        <select id="p-speed">
+          <option value="">Same as Ava's Settings</option>
+          <option value="fast">Fast (Haiku)</option>
+          <option value="balanced">Balanced (Sonnet)</option>
+          <option value="best">Best (Opus)</option>
+        </select>
+      </section>
+      <section>
+        <label for="p-instr">INSTRUCTIONS <small>how Ava should work in this project</small></label>
+        <textarea id="p-instr" rows="5" maxlength="8000" placeholder="e.g. We're planning a kitchen renovation. Budget $25k. Prefer local suppliers. Keep a running cost table."></textarea>
+      </section>
+      <section>
+        <label for="p-notes">PINNED NOTES <small>always in context; Ava can add to them</small></label>
+        <textarea id="p-notes" rows="7" maxlength="40000" placeholder="Anything Ava should always know here."></textarea>
+      </section>
+      <section>
+        <div class="sec-head"><label>FILES <small>text files, up to 1 MB each</small></label><button class="btn" id="add-file">+ ADD</button></div>
+        <input type="file" id="file-pick" multiple hidden />
+        <ul class="files" id="files"></ul>
+        <p class="err" id="file-err" hidden></p>
+      </section>
+      <section>
+        <label>PROJECT MEMORY <small>facts and decisions Ava saved</small></label>
+        <ul class="facts" id="facts"></ul>
+      </section>
+      <section class="danger-zone">
+        <button class="btn danger" id="delete-project">DELETE PROJECT</button>
+      </section>
+      <span class="saved" id="saved"></span>
+    </aside>
+  </div>
+
+  <script src="../dist/ui/renderer/markdown.js"></script>
+  <script src="../dist/ui/renderer/visuals2d.js"></script>
+  <script src="../dist/ui/renderer/model3d.js"></script>
+  <script src="../dist/ui/renderer/projects.js"></script>
+</body>
+</html>

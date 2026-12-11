@@ -23,6 +23,8 @@ import { avaTools, makeAllowMcp, runWorkflow, systemPromptText, toolContext } fr
 import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
 import { getSettings } from './settings';
 import { findWorkflow } from './workflows';
+import { ProjectChat } from './projectChat';
+import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -94,6 +96,31 @@ function phoneAgent(): Agent {
     allowMcp: makeAllowMcp(askPhone, allowed),
   });
   return agent;
+}
+
+// A project chat on the phone (its own Agent; the Projects window has another, see projectChat.ts).
+let projectChat: ProjectChat | null = null;
+const projectAnswers = new Map<string, { text: string; name: string }>();
+function phoneProjectChat(): ProjectChat {
+  if (projectChat) return projectChat;
+  const base = toolContext();
+  projectChat = new ProjectChat({
+    out: (e) => {
+      send('chat', e);
+      const a = projectAnswers.get(e.id);
+      if (a && e.type === 'delta') a.text += e.text;
+      if (a && (e.type === 'done' || e.type === 'error')) {
+        projectAnswers.delete(e.id);
+        if (!clients.size && e.type === 'done') void notifyPhone(`Ava · ${a.name}`, a.text.replace(/[#*_`>]/g, '').slice(0, 200), { tag: 'answer' });
+      }
+    },
+    system: () => `${systemPromptText()}\n\nThe user is in this project chat from their PHONE, probably away from their PC: the overlay's rule about very short answers doesn't apply, but keep paragraphs short and tables narrow for a small screen. Visuals appear on the phone. Any permission question is asked on their phone.`,
+    tools: avaTools,
+    ctx: { ...base, confirm: askPhone, stopped: () => stopped || base.stopped(), status: (t: string | null) => { base.status(t); send('status', t); }, allowedApps: allowed },
+    allowMcp: makeAllowMcp(askPhone, allowed),
+    from: 'phone',
+  });
+  return projectChat;
 }
 
 // ---- HTTP ----------------------------------------------------------------------------------------------------------
@@ -229,12 +256,33 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const text = String(b.text ?? '').trim().slice(0, 8000);
       if (!text) return json(res, 400, { error: 'empty' });
       stopped = false;
+      if (b.project) {
+        if (!getThread(b.project, b.thread)) return json(res, 404, { error: 'That project chat is gone. Pick another.' });
+        const pc = phoneProjectChat();
+        pc.open(String(b.project), String(b.thread));
+        const r = await pc.send(text);
+        if ('error' in r) return json(res, 409, r);
+        projectAnswers.set(r.id, { text: '', name: getProject(b.project)?.name ?? 'Project' });
+        return json(res, 200, r);
+      }
       lastQuestion = text;
       const r = await phoneAgent().send(text);
       answers.set(r.id, { q: text, text: '' });
       return json(res, 200, r);
     }
-    case 'POST /api/stop': stopped = true; agent?.stop(); return json(res, 200, { ok: true });
+    case 'POST /api/stop': stopped = true; agent?.stop(); projectChat?.stop(); return json(res, 200, { ok: true });
+    case 'GET /api/projects': return json(res, 200, { projects: listProjects().map((p) => { const s = projectSummary(p); return { id: s.id, name: s.name, threads: s.threads, updated: s.updated }; }) });
+    case 'GET /api/project-chat': {
+      const pid = url.searchParams.get('project') ?? '';
+      const t = url.searchParams.get('thread') || latestThread(pid)?.id;
+      if (!getProject(pid) || !t) return json(res, 404, { error: 'No such project.' });
+      return json(res, 200, { thread: t, messages: threadMessages(pid, t).slice(-80) });
+    }
+    case 'POST /api/project-chat': {
+      const b = await body(req);
+      const t = createThread(b.project);
+      return t ? json(res, 200, { thread: t.id }) : json(res, 404, { error: 'No such project.' });
+    }
     case 'POST /api/reset': agent?.clear(); allowed.clear(); return json(res, 200, { ok: true });
     case 'POST /api/confirm': { const b = await body(req); confirms.get(String(b.id))?.(!!b.yes); return json(res, 200, { ok: true }); }
     case 'POST /api/note': { const b = await body(req); try { return json(res, 200, { saved: saveNote(String(b.text ?? '')) }); } catch (e) { return json(res, 400, { error: (e as Error).message }); } }
@@ -336,6 +384,7 @@ export function stopPhoneServer() {
   server = null; listening = false;
   connChanged();
   agent?.clear(); agent = null;
+  projectChat?.release(); projectChat = null;
 }
 
 /** Phones that are connected right now (the app is open). */

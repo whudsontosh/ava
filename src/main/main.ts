@@ -16,6 +16,7 @@ import { clearHistory, listHistory, onHistoryChange } from './history';
 import { forget, listMemory, onMemoryChange } from './memory';
 import { addCalendar, listCalendars, removeCalendar } from './calendar';
 import { openMindmaps, setupMindmaps } from './mindmapWindow';
+import { openProjects, setupProjects } from './projectWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
 import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, showCard, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { warmHands } from './hands';
@@ -74,6 +75,7 @@ function start() {
   createTray();
   setupOverlay({ openPanel: () => showPanel() });
   setupMindmaps();
+  setupProjects();
   setupHome({
     ask: (text) => { if (text) void askFromPanel(text); else void openAtCursor(); },
     area: () => void openAreaSelect(),
@@ -88,6 +90,7 @@ function start() {
     note: () => void openNotePrompt(),
     clipboard: () => void openClipboardPrompt(),
     maps: () => openMindmaps(),
+    projects: (id) => openProjects(id),
     map: (id) => openMindmaps(id),
     apps: () => { if (getSettings().allowControl) void openAtCursor(); else showPanel(); },
     screentext: () => void openAtCursor(),
@@ -226,6 +229,7 @@ function rebuildTrayMenu() {
     { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => void openAtCursor() },
     { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
     { label: 'My schedule', click: () => showScheduleNow() },
+    { label: 'Projects', click: () => openProjects() },
     { label: 'Mind maps', click: () => openMindmaps() },
     { label: 'Talk to Ava now', click: () => void startTalk() },
     ...(wakeAvailable() && getSettings().wakeWord ? [{
@@ -454,6 +458,7 @@ function wireIpc() {
   ipcMain.handle('cal:remove', (_e, id: unknown) => { removeCalendar(String(id ?? '')); return listCalendars(); });
   ipcMain.on('cal:show', () => { hidePanel(); showScheduleNow(); });
   ipcMain.on('maps:open', () => { hidePanel(); openMindmaps(); });
+  ipcMain.on('projects:openFromPanel', () => { hidePanel(); openProjects(); });
   ipcMain.handle('shortcut:set', (_e, name: unknown, accel: unknown) => ({ ...setShortcut(String(name) as ShortcutName, String(accel ?? '').slice(0, 60)), settings: panelSettings() }));
   const wfInfo = () => listWorkflows().map((w) => ({ id: w.id, name: w.name, description: w.description, steps: w.steps.map(describeStep) }));
   ipcMain.handle('wf:list', () => wfInfo());

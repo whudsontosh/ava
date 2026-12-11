@@ -6,6 +6,7 @@ type OverlayOpen = import('../shared/api').OverlayOpen;
 type Visual = import('../shared/visuals').Visual;
 type Tone = import('../shared/visuals').Tone;
 type MapsApi = import('../shared/api').MapsApi;
+type ProjectsApi = import('../shared/api').ProjectsApi;
 type HomeApi = import('../shared/api').HomeApi;
 type HomeData = import('../shared/api').HomeData;
 type MindNode = import('../shared/api').MindNode;
@@ -16,6 +17,7 @@ interface Window {
   ghost: GhostApi;
   overlay: OverlayApi;
   maps: MapsApi;
+  projects: ProjectsApi;
   home: HomeApi;
   GL: GLRegistry;
 }

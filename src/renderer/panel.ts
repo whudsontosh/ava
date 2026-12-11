@@ -183,6 +183,7 @@
     btn.disabled = false; btn.textContent = 'RUN AGAIN';
   });
   $('open-maps').addEventListener('click', () => g.openMindmaps());
+  $('open-projects').addEventListener('click', () => g.openProjects());
   function showCals(list: import('../shared/api').CalendarInfo[]) {
     $('cals').replaceChildren(...list.map((c) => {
       const li = document.createElement('li');

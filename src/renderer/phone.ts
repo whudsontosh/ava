@@ -52,7 +52,7 @@
     document.querySelectorAll<HTMLElement>('.tab').forEach((t) => { t.hidden = t.dataset.tab !== tab; });
     document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === tab));
     if (tab === 'files') void loadFiles();
-    if (tab === 'ask') setTimeout(() => $('log').scrollTo(0, 1e9), 0);
+    if (tab === 'ask') { setTimeout(() => $('log').scrollTo(0, 1e9), 0); void loadProjects(); }
   }
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.go!)));
   navigator.serviceWorker?.addEventListener('message', (e) => { const u = String(e.data?.url ?? ''); const t = /#(\w+)/.exec(u)?.[1]; if (t) go(t === 'home' ? 'home' : t); });
@@ -144,14 +144,71 @@
     const body = el('div', '', undefined, a);
     scroll();
     try {
-      const r = await call('/api/ask', { body: { text: q } });
+      const r = await call('/api/ask', { body: { text: q, ...(where.project ? { project: where.project, thread: where.thread } : {}) } });
       answers.set(r.id, { el: a, text: '', body });
       setBusy(r.id);
     } catch (err) { a.classList.remove('thinking'); el('p', 'err', (err as Error).message, a); }
   });
   $('ask-text').addEventListener('input', (e) => { const t = e.target as HTMLTextAreaElement; t.style.height = ''; t.style.height = `${Math.min(140, t.scrollHeight)}px`; });
   $('ask-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); $<HTMLFormElement>('ask-form').requestSubmit(); } });
-  $('ask-new').addEventListener('click', async () => { await call('/api/reset', { body: {} }).catch(() => {}); log.replaceChildren(); el('p', 'hello', 'New conversation. Ask anything.', log); answers.clear(); setBusy(null); });
+  $('ask-new').addEventListener('click', async () => {
+    if (where.project) {
+      try { const r = await call('/api/project-chat', { body: { project: where.project } }); where.thread = r.thread; await loadProjects(); await showProjectChat(); } catch (err) { toast((err as Error).message); }
+      return;
+    }
+    await call('/api/reset', { body: {} }).catch(() => {}); log.replaceChildren(); el('p', 'hello', 'New conversation. Ask anything.', log); answers.clear(); setBusy(null);
+  });
+
+  // ---- projects: ask inside one of your projects (same chats as the Projects window on the PC) -----------------------
+  type PhoneProject = { id: string; name: string; threads: { id: string; title: string; turns: number }[] };
+  let projects: PhoneProject[] = [];
+  const where: { project: string; thread: string } = { project: '', thread: '' };
+  const quickLog: Node[] = [];
+  async function loadProjects() {
+    try { projects = (await call('/api/projects')).projects; } catch { return; }
+    const sel = $<HTMLSelectElement>('ask-where');
+    sel.replaceChildren(new Option('Quick chat', ''), ...projects.map((p) => new Option(`▣ ${p.name}`, p.id)));
+    sel.value = projects.some((p) => p.id === where.project) ? where.project : '';
+    fillThreads();
+  }
+  function fillThreads() {
+    const p = projects.find((x) => x.id === where.project);
+    const sel = $<HTMLSelectElement>('ask-thread');
+    sel.hidden = !p;
+    if (!p) return;
+    sel.replaceChildren(...p.threads.map((t) => new Option(t.title, t.id)));
+    if (where.thread && p.threads.some((t) => t.id === where.thread)) sel.value = where.thread;
+  }
+  async function showProjectChat() {
+    const p = projects.find((x) => x.id === where.project);
+    if (!p) return;
+    const r = await call(`/api/project-chat?project=${encodeURIComponent(p.id)}&thread=${encodeURIComponent(where.thread)}`);
+    where.thread = r.thread;
+    fillThreads();
+    log.replaceChildren(); answers.clear(); setBusy(null);
+    const msgs = r.messages as import('../shared/api').ProjectMessage[];
+    if (!msgs.length) el('p', 'hello', `A fresh chat in ${p.name}. Ava knows the project's instructions, notes, files and memory.`, log);
+    for (const m of msgs) {
+      if (m.role === 'user') { const q = el('div', 'q', undefined, log); if (m.from === 'pc') el('span', 'from', 'FROM YOUR PC', q); q.append(m.text); continue; }
+      const a = el('div', 'a', undefined, log);
+      const at = m.visuals?.length ? Math.min(m.visualsAt ?? 0, m.text.length) : m.text.length;
+      if (m.text.slice(0, at).trim()) el('div', '', undefined, a).innerHTML = renderMarkdown(m.text.slice(0, at));
+      for (const v of m.visuals ?? []) { const box = el('div', 'vis', undefined, a); const host = el('div', '', undefined, box); try { window.GL.render[v.kind]?.(host, v, Math.min(600, log.clientWidth - 48)); } catch { host.textContent = 'This visual could not be shown here.'; } }
+      if (m.text.slice(at).trim()) el('div', '', undefined, a).innerHTML = renderMarkdown(m.text.slice(at));
+    }
+    setTimeout(scroll, 0);
+  }
+  $('ask-where').addEventListener('change', async (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    if (!where.project) quickLog.splice(0, quickLog.length, ...Array.from(log.childNodes));
+    where.project = v; where.thread = '';
+    $('ask-new').title = v ? 'New chat in this project' : 'New conversation';
+    if (v) { try { await showProjectChat(); } catch (err) { toast((err as Error).message); } return; }
+    fillThreads();
+    log.replaceChildren(...quickLog); answers.clear(); setBusy(null);
+    if (!log.childNodes.length) el('p', 'hello', 'Ask anything. Ava can use your PC while you\'re away, and asks you here first.', log);
+  });
+  $('ask-thread').addEventListener('change', (e) => { where.thread = (e.target as HTMLSelectElement).value; void showProjectChat().catch((err) => toast((err as Error).message)); });
 
   function onChat(e: import('../shared/api').ChatEvent) {
     const a = answers.get(e.id);

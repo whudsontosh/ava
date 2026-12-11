@@ -118,6 +118,8 @@ export interface GhostApi {
   /** Open the schedule display for the next 7 days. */
   showSchedule(): void;
   openMindmaps(): void;
+  /** The Projects window (long chats with their own context). */
+  openProjects(): void;
   history(): Promise<HistoryItem[]>;
   clearHistory(): Promise<void>;
   onHistory(cb: () => void): () => void;
@@ -251,6 +253,46 @@ export interface MapsApi {
   onChanged(cb: (id: string) => void): () => void;
   /** Show this map (opened from a tool or the panel). */
   onShow(cb: (id: string) => void): () => void;
+  close(): void;
+  minimize(): void;
+  toggleMaximize(): void;
+}
+
+/** A project as the Projects window and the phone see it (no chat messages). */
+export interface ProjectInfo {
+  id: string; name: string; instructions: string; notes: string; speed: '' | 'fast' | 'balanced' | 'best';
+  facts: { id: string; text: string; at: string }[];
+  threads: { id: string; title: string; updated: string; turns: number }[];
+  files: { name: string; size: number; mtime: number }[];
+  updated: string;
+}
+export interface ProjectMessage { role: 'user' | 'ava'; text: string; at: string; visuals?: Visual[]; visualsAt?: number; from?: 'pc' | 'phone' }
+
+/** The Projects window's bridge (window.projects). */
+export interface ProjectsApi {
+  list(): Promise<ProjectInfo[]>;
+  get(id: string): Promise<ProjectInfo | null>;
+  create(name: string): Promise<ProjectInfo>;
+  update(id: string, patch: Partial<Pick<ProjectInfo, 'name' | 'instructions' | 'notes' | 'speed'>>): Promise<ProjectInfo | null>;
+  remove(id: string): Promise<boolean>;
+  forget(id: string, factId: string): Promise<ProjectInfo | null>;
+  addFile(id: string, name: string, text: string): Promise<{ error: string } | { name: string; project: ProjectInfo | null }>;
+  removeFile(id: string, name: string): Promise<ProjectInfo | null>;
+  newThread(id: string): Promise<string | null>;
+  latestThread(id: string): Promise<string | null>;
+  renameThread(id: string, threadId: string, title: string): Promise<ProjectInfo | null>;
+  removeThread(id: string, threadId: string): Promise<ProjectInfo | null>;
+  messages(id: string, threadId: string): Promise<ProjectMessage[]>;
+  /** Make this the window's chat (the next question goes there). */
+  open(id: string, threadId: string): Promise<boolean>;
+  ask(text: string): Promise<{ id: string } | { error: string }>;
+  stop(): Promise<void>;
+  confirm(id: string, yes: boolean): void;
+  onChat(cb: (e: ChatEvent) => void): () => void;
+  onConfirm(cb: (c: { id: string; title: string; detail: string }) => void): () => void;
+  onStatus(cb: (text: string | null) => void): () => void;
+  onChanged(cb: (projectId: string) => void): () => void;
+  onShow(cb: (s: { project: string; thread?: string }) => void): () => void;
   close(): void;
   minimize(): void;
   toggleMaximize(): void;

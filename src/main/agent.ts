@@ -42,6 +42,17 @@ export interface AgentOptions {
   allowMcp?: (server: string, tool: string) => Promise<boolean>;
   /** Claude Code's own tools to switch on (pre-approved), e.g. WebSearch and WebFetch. */
   builtinTools?: () => string[];
+  /** The model to use (default: the speed chosen in Settings). */
+  model?: () => string;
+  /**
+   * A saved conversation (Projects): Claude Code keeps it on disk under `cwd`, so it carries on after a restart.
+   * `resume` is true once Claude Code has saved it; a new chat starts with `id` as its session id.
+   */
+  session?: () => { cwd: string; id: string; resume: boolean } | null;
+  /** Claude Code started the saved conversation (it now exists on disk). */
+  onSessionStarted?: (id: string) => void;
+  /** Claude Code couldn't find the saved conversation; pick a new id (the question is sent again). */
+  onSessionLost?: () => void;
 }
 
 export interface Screenshot {
@@ -68,7 +79,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   }
 }
 
-interface Session { q: Query; inbox: Inbox; closed: boolean }
+interface Session { q: Query; inbox: Inbox; closed: boolean; resumed: boolean; answered: boolean; last: SDKUserMessage | null; retried: boolean }
 interface Reply { id: string; hadText: boolean; text: string; stopping: boolean; failed: boolean; msgId: string; streamed: Set<string> }
 
 /** Whether the chosen account can answer. Uses the cached sign-in state (see claudecode.ts) when there is one. */
@@ -112,7 +123,9 @@ export class Agent {
         content.push({ type: 'text', text: shot.note });
       }
       content.push({ type: 'text', text: `(Local time: ${now})\n\n${text}` });
-      s.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+      const msg: SDKUserMessage = { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
+      s.last = msg;
+      s.inbox.push(msg);
     } catch (e) {
       this.fail(id, e);
     }
@@ -144,8 +157,9 @@ export class Agent {
     return this.starting;
   }
 
-  private async start(): Promise<Session> {
+  private async start(retried = false): Promise<Session> {
     const [sdk, { z }] = await loadSdk();
+    const saved = this.opts.session?.() ?? null;
     const tools = this.opts.tools ?? [];
     const server = tools.length ? sdk.createSdkMcpServer({
       name: 'ava',
@@ -160,13 +174,13 @@ export class Agent {
     }) : null;
 
     // Claude Code runs in an empty folder of its own, with your Claude Code settings and CLAUDE.md files ignored.
-    const cwd = path.join(app.getPath('userData'), 'workspace');
+    const cwd = saved?.cwd ?? path.join(app.getPath('userData'), 'workspace');
     fs.mkdirSync(cwd, { recursive: true });
     const inbox = new Inbox();
     const q = sdk.query({
       prompt: inbox,
       options: {
-        model: currentModel(),
+        model: this.opts.model?.() || currentModel(),
         // Speed: no extended thinking and low effort (quick answers are the point), and a fixed session title so
         // Claude Code doesn't spend an extra request writing one.
         thinking: { type: 'disabled' },
@@ -185,14 +199,15 @@ export class Agent {
         },
         settingSources: [],
         includePartialMessages: true,
-        persistSession: false,
+        persistSession: !!saved,
+        ...(saved ? (saved.resume ? { resume: saved.id } : { sessionId: saved.id }) : {}),
         cwd,
         env: await claudeEnv(),
         pathToClaudeCodeExecutable: claudeBinary(),
         stderr: (d: string) => { if (process.argv.includes('--dev')) console.error('[claude]', d.trimEnd()); },
       },
     });
-    const s: Session = { q, inbox, closed: false };
+    const s: Session = { q, inbox, closed: false, resumed: !!saved?.resume, answered: false, last: null, retried };
     this.session = s;
     this.pump(s);
     return s;
@@ -200,15 +215,44 @@ export class Agent {
 
   private async pump(s: Session) {
     try {
-      for await (const m of s.q) this.handle(m);
-      if (this.reply && this.session === s) this.fail(this.reply.id, new Error('Claude Code stopped unexpectedly.'));
+      for await (const m of s.q) {
+        if (m.type === 'system' && m.subtype === 'init') this.opts.onSessionStarted?.(m.session_id);
+        if (m.type === 'assistant' || m.type === 'stream_event') s.answered = true;
+        // "No conversation found with session ID …" comes back as a failed result.
+        if (m.type === 'result' && m.subtype !== 'success' && this.reply && this.session === s) {
+          if (await this.recover(s, new Error(m.errors?.join('; ') || 'session failed'))) return;
+        }
+        this.handle(m);
+      }
+      if (this.reply && this.session === s && !(await this.recover(s, null))) this.fail(this.reply.id, new Error('Claude Code stopped unexpectedly.'));
     } catch (e) {
+      if (this.reply && this.session === s && !this.reply.stopping && (await this.recover(s, e))) return;
       if (this.reply && this.session === s && !this.reply.stopping) this.fail(this.reply.id, e);
       else if (this.reply?.stopping) this.finish(this.reply, true);
     } finally {
       s.closed = true;
       if (this.session === s) this.session = null;
     }
+  }
+
+  /**
+   * A saved conversation that Claude Code couldn't load (its file was deleted, or it's from another computer): start a
+   * new one once and send the question again. True if it did.
+   */
+  private async recover(s: Session, e: unknown): Promise<boolean> {
+    if (!s.resumed || s.answered || s.retried || !s.last || !this.opts.onSessionLost) return false;
+    const msg = e instanceof Error ? e.message : String(e ?? '');
+    if (e && !/conversation|session|not found|no such/i.test(msg)) return false;
+    if (process.env.GHOSTLINE_DEBUG) console.error('[agent] saved session lost, starting again', msg);
+    this.opts.onSessionLost();
+    s.closed = true;
+    if (this.session === s) this.session = null;
+    try {
+      const fresh = await (this.starting ??= this.start(true).finally(() => { this.starting = null; }));
+      fresh.last = s.last;
+      fresh.inbox.push(s.last);
+      return true;
+    } catch { return false; }
   }
 
   private handle(m: SDKMessage) {

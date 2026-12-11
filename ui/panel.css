@@ -149,6 +149,7 @@ body.still *, body.still *::before, body.still *::after { animation-play-state: 
 /* Home: schedule and mind maps */
 .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 2px; }
 .qbtn { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--line-hi); background: var(--panel); font: 400 11px var(--font-display); letter-spacing: .10em; color: var(--ink-2); text-align: left; }
+.qbtn.wide { grid-column: span 2; }
 .qbtn b { font-weight: 400; font-size: 14px; color: var(--ai); }
 .qbtn:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .qbtn:hover b { color: var(--accent); }
