@@ -7,6 +7,7 @@ type Visual = import('../shared/visuals').Visual;
 type Tone = import('../shared/visuals').Tone;
 type MapsApi = import('../shared/api').MapsApi;
 type ProjectsApi = import('../shared/api').ProjectsApi;
+type WsApi = import('../shared/api').WsApi;
 type HomeApi = import('../shared/api').HomeApi;
 type HomeData = import('../shared/api').HomeData;
 type MindNode = import('../shared/api').MindNode;
@@ -18,6 +19,9 @@ interface Window {
   overlay: OverlayApi;
   maps: MapsApi;
   projects: ProjectsApi;
+  ws: WsApi;
+  katex: { render(tex: string, el: HTMLElement, opts?: Record<string, unknown>): void };
+  math: { compile(expr: string): { evaluate(scope?: Record<string, unknown>): unknown }; parse(expr: string): unknown };
   home: HomeApi;
   GL: GLRegistry;
 }

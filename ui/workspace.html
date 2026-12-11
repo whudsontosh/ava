@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ava · Workspace</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css" />
+  <link rel="stylesheet" href="workspace.css" />
+</head>
+<body>
+  <header class="bar">
+    <img class="logo dark" src="mark-dark.svg" alt="" />
+    <h1>AVA <b>WORKSPACE</b></h1>
+    <span class="crumb" id="crumb"></span>
+    <span class="win">
+      <button id="w-min" title="Minimise" aria-label="Minimise">—</button>
+      <button id="w-max" title="Maximise" aria-label="Maximise">▢</button>
+      <button id="w-close" class="close" title="Close" aria-label="Close">✕</button>
+    </span>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="side-head"><span>PAGES</span><button class="btn" id="new-page">+ NEW</button></div>
+      <ul class="pages" id="pages"></ul>
+    </aside>
+
+    <section class="stage">
+      <div class="trail" id="trail"></div>
+      <div class="reply" id="reply" hidden></div>
+      <div class="status" id="status" hidden></div>
+      <form class="ask" id="ask">
+        <button type="button" class="shot" id="shot" title="Include your other screen (where the question is)" aria-pressed="false">📷 SCREEN</button>
+        <div class="about" id="about" hidden><span id="about-text"></span><button type="button" id="about-x" aria-label="Not about this step">✕</button></div>
+        <textarea id="ask-text" rows="1" placeholder="Ask Ava: “put in x = 2”, “differentiate it”, “graph it with its tangent at x = 1”…" spellcheck="true"></textarea>
+        <button type="button" class="btn danger" id="stop" hidden>STOP</button>
+        <button class="btn primary" id="send">SEND</button>
+      </form>
+    </section>
+
+    <aside class="right">
+      <div class="graph-wrap">
+        <canvas id="graph" aria-label="Graph"></canvas>
+        <div class="legend" id="legend"></div>
+        <button class="btn fit" id="fit" title="Fit the graph (or double-click it)">FIT</button>
+        <p class="graph-empty" id="graph-empty">Graphs appear here. Ask “graph it”.</p>
+      </div>
+      <div class="sliders" id="sliders"></div>
+    </aside>
+  </div>
+
+  <script src="../node_modules/katex/dist/katex.min.js"></script>
+  <script src="../node_modules/mathjs/lib/browser/math.js"></script>
+  <script src="../dist/ui/renderer/markdown.js"></script>
+  <script src="../dist/ui/renderer/workspace.js"></script>
+</body>
+</html>

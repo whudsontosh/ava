@@ -121,6 +121,8 @@ export interface GhostApi {
   openMindmaps(): void;
   /** The Projects window (long chats with their own context). */
   openProjects(): void;
+  /** The Workspace window (maths working-out). */
+  openWorkspace(): void;
   history(): Promise<HistoryItem[]>;
   clearHistory(): Promise<void>;
   onHistory(cb: () => void): () => void;
@@ -281,6 +283,45 @@ export interface MapsApi {
 export interface VaultState {
   paired: boolean; address: string; name: string; online: boolean; message: string;
   root?: string; free?: number; total?: number; indexed?: number; pdf?: boolean; version?: string;
+}
+
+/** A Workspace page (maths working-out), as the Workspace window sees it. */
+export interface WsStep {
+  id: string; parent: string | null; label: string; input: string; latex: string;
+  kind: 'expr' | 'equation' | 'solutions' | 'matrix' | 'number' | 'text' | 'note';
+  value?: string; why?: string; note?: string; check: 'exact' | 'checked' | 'failed' | 'unchecked' | 'given'; by: 'engine' | 'ava'; at: string;
+}
+export interface WsPage {
+  id: string; title: string; steps: WsStep[];
+  sliders: { name: string; value: number; min: number; max: number; step: number }[];
+  graph: {
+    plots: { id: string; expr: string; label: string; step?: string }[];
+    x: [number, number]; y: [number, number] | null;
+    tangent: { plot: string; at: number } | null; area: { plot: string; from: number; to: number } | null;
+    points: { x: number; y: number; label: string }[];
+  };
+  updated: string;
+}
+export interface WsApi {
+  list(): Promise<{ id: string; title: string; steps: number; updated: string }[]>;
+  get(id: string): Promise<WsPage | null>;
+  current(): Promise<WsPage>;
+  open(id: string): Promise<WsPage | null>;
+  create(title?: string): Promise<WsPage>;
+  rename(id: string, title: string): Promise<WsPage | null>;
+  remove(id: string): Promise<WsPage>;
+  removeStep(id: string, step: string): Promise<WsPage | null>;
+  slider(id: string, name: string, value: number): Promise<void>;
+  view(id: string, x: [number, number], y: [number, number] | null): Promise<void>;
+  ask(text: string, withScreen: boolean): Promise<{ id: string } | { error: string }>;
+  stop(): Promise<void>;
+  confirm(id: string, yes: boolean): void;
+  onChat(cb: (e: ChatEvent) => void): () => void;
+  onConfirm(cb: (c: { id: string; title: string; detail: string }) => void): () => void;
+  onStatus(cb: (t: string | null) => void): () => void;
+  onChanged(cb: (id: string) => void): () => void;
+  onShow(cb: (id: string) => void): () => void;
+  close(): void; minimize(): void; toggleMaximize(): void;
 }
 
 /** A project as the Projects window and the phone see it (no chat messages). */

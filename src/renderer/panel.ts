@@ -184,6 +184,7 @@
   });
   $('open-maps').addEventListener('click', () => g.openMindmaps());
   $('open-projects').addEventListener('click', () => g.openProjects());
+  $('open-workspace').addEventListener('click', () => g.openWorkspace());
   function showCals(list: import('../shared/api').CalendarInfo[]) {
     $('cals').replaceChildren(...list.map((c) => {
       const li = document.createElement('li');

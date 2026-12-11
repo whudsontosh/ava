@@ -32,6 +32,7 @@ import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, sav
 import { onExpand, openMindmaps } from './mindmapWindow';
 import { openProjects } from './projectWindow';
 import { makeVaultTools } from './vaultTools';
+import { makeWorkspaceTools } from './workspaceTools';
 import { createProject, createThread, findProject, listProjects } from './projects';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
@@ -104,6 +105,7 @@ function systemPrompt(): string {
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
     'Your answer may be read aloud, so avoid long strings of symbols or URLs in the text.',
+    'For maths (an equation, a derivative, solving, a matrix, units, statistics, "show me the working"), use the Workspace: workspace_put the question, workspace_do each step with the exact engine, workspace_graph to show it. The user watches it in its own window; your reply can then be short.',
     getSettings().vaultAddress ? `The user keeps files on a Raspberry Pi at home ("Pi storage", named ${getSettings().vaultName || 'Pi'}). Use the storage_ tools to find, read, save and organize them (storage_find first when they mention a file you haven't seen). Changes ask them first; storage_trash is recoverable for 30 days.` : '',
     getSettings().webSearch ? 'You can search the web (WebSearch) and read pages (WebFetch) for anything current: news, weather, prices, opening hours, docs. Do it without asking when the answer depends on today; mention the source briefly.' : '',
     getSettings().allowControl ? [
@@ -289,6 +291,7 @@ Steps: {do: open, target: url | app name | file/folder path} Â· {do: wait, ms} Â
     },
     ...makeTools(ctx),
     ...makeVaultTools(ctx),
+    ...makeWorkspaceTools(),
     ...makeControlTools(ctx),
     sendToPhoneTool,
   ];
@@ -544,6 +547,14 @@ async function grab(display: Display, edge: number, byMouse = false): Promise<Na
     log('screenshot failed:', e);
     return null;
   }
+}
+
+/** A screenshot of one whole display for another window (the Workspace asks about a question on screen). */
+export async function shotOfDisplay(display: Display, what: string): Promise<Screenshot | null> {
+  const img = await grab(display, SHOT_EDGE);
+  if (!img) return null;
+  const b = display.bounds;
+  return toShot(img, { x: b.x, y: b.y, w: b.width, h: b.height }, null, what).shot;
 }
 
 function toShot(img: NativeImage, rect: ShotMeta['rect'], cursor: { x: number; y: number } | null, what: string) {

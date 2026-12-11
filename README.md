@@ -26,6 +26,13 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   sliders, selecting text or cells, moving and resizing windows, drawing along a path), inside an app or anywhere
   on screen (taskbar, desktop). It puts your pointer back where it was after each click or drag. It asks before it uses each app,
   Esc stops it, and it never touches terminals, system tools, credential prompts, password managers or password fields.
+- **Workspace** (panel → *Workspace*, the tray, Home, or just ask "show me the working"): maths you watch being
+  worked out. Ava puts the question in (typed, spoken, or read from your screen with 📷 SCREEN), then a maths engine
+  does each step exactly: derivatives, integrals, solving, substitution, limits, Taylor series, partial fractions,
+  matrices (determinant, inverse, eigenvalues), systems of equations, units and statistics. Steps Ava works out by
+  hand (integration by parts, substitutions, rearranging) are checked with numbers, and each card says ✓ exact,
+  ✓ checked, ✗ looks wrong or ? not checked. Steps branch, and the graph shows functions, tangents, shaded areas and
+  points, with sliders for letters like a, b, k.
 - **Pi storage** (Settings → *Storage*): keep files on a Raspberry Pi at home. Ava can find them (by name or what's
   inside), read them (text, PDF, Word, images), save notes there, and sort folders; your phone browses and uploads to
   it through Ava. Changes ask first, and "delete" goes to a trash that keeps things for 30 days. See
@@ -269,6 +276,9 @@ src/main/mcp.ts         MCP connections (mcp.json, import from Claude Desktop)
 src/main/calendar.ts    schedule: iCal links (ical.js, repeats + time zones), reminders, events Claude passes in
 src/main/mindmaps.ts    saved mind maps (mindmaps/*.json): create, edit by id or text, outline for Claude
 src/main/mindmapWindow.ts  the Mind Maps window
+src/main/mathEngine.ts  the Workspace's maths engine: nerdamer (symbolic) + mathjs (numbers, matrices, units, stats, checks)
+src/main/workspaces.ts  Workspace pages: step tree, sliders, graph
+src/main/workspaceTools.ts  Claude's workspace_ tools · workspaceWindow.ts the window (ui/workspace.html, src/renderer/workspace.ts)
 src/main/vault.ts       Pi storage client: pairing (certificate checked against the code, then pinned), list/search/read/save/move/trash
 src/main/vaultTools.ts  Claude's storage_ tools
 pi/                     the Pi side: ava_vault.py (the service) and install.sh (one-command setup)

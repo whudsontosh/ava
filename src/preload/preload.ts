@@ -31,6 +31,7 @@ const api: GhostApi = {
   showSchedule: () => ipcRenderer.send('cal:show'),
   openMindmaps: () => ipcRenderer.send('maps:open'),
   openProjects: () => ipcRenderer.send('projects:openFromPanel'),
+  openWorkspace: () => ipcRenderer.send('workspace:openFromPanel'),
   history: () => ipcRenderer.invoke('history:list'),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
   onHistory: (cb) => on<void>('history:changed', cb),
