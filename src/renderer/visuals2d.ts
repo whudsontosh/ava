@@ -25,8 +25,8 @@
       return l + '…';
     });
   }
-  function toneColor(t: Tone | undefined, fallback: Tone = 'amber') {
-    return getComputedStyle(document.documentElement).getPropertyValue(`--tone-${t ?? fallback}`).trim() || '#ff9a3c';
+  function toneColor(t: Tone | undefined, fallback: Tone = 'teal') {
+    return getComputedStyle(document.documentElement).getPropertyValue(`--tone-${t ?? fallback}`).trim() || '#5fd3e0';
   }
   function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, parent?: Element): SVGElementTagNameMap[K] {
     const el = document.createElementNS(NS, tag);
@@ -47,7 +47,7 @@
     lines.forEach((l, i) => { const s = svg('tspan', { x, dy: i ? lh : 0 }, t); s.textContent = l; });
     return t;
   }
-  const toneClass = (t: Tone | undefined, d: Tone = 'amber') => `tone-${t ?? d}`;
+  const toneClass = (t: Tone | undefined, d: Tone = 'teal') => `tone-${t ?? d}`;
   const FONT_BODY = '500 12.5px Barlow, "Segoe UI", sans-serif';
   const FONT_SMALL = '400 11.5px Barlow, "Segoe UI", sans-serif';
 
@@ -70,7 +70,7 @@
     v.branches.forEach((b, i) => {
       const a = -Math.PI / 2 + (i / n) * Math.PI * 2 + (n % 2 ? 0 : Math.PI / n);
       const bx = cx + Math.cos(a) * W * 0.33, by = cy + Math.sin(a) * H * 0.31;
-      const tc = toneClass(b.tone, (['amber', 'teal', 'blue', 'pink', 'white', 'rust'] as Tone[])[i % 6]);
+      const tc = toneClass(b.tone, (['teal', 'white', 'blue', 'amber', 'pink', 'rust'] as Tone[])[i % 6]);
       const path = svg('path', { d: `M${cx},${cy} Q${(cx + bx) / 2 + Math.sin(a) * 18},${(cy + by) / 2 - Math.cos(a) * 18} ${bx},${by}`, class: `mm-link ${tc}` }, links);
       path.style.animationDelay = `${i * 60}ms`;
 
@@ -104,8 +104,8 @@
       }
     });
 
-    const cl = wrap(v.center, 120, '400 11px Michroma, sans-serif').slice(0, 3);
-    const cw = Math.max(...cl.map((l) => textWidth(l, '400 11px Michroma, sans-serif'))) + 30, ch = cl.length * 16 + 18;
+    const cl = wrap(v.center, 120, '400 12px "Share Tech Mono", monospace').slice(0, 3);
+    const cw = Math.max(...cl.map((l) => textWidth(l, '400 12px "Share Tech Mono", monospace'))) + 30, ch = cl.length * 16 + 18;
     const c = svg('g', { class: 'mm-center' }, nodes);
     svg('rect', { x: cx - cw / 2, y: cy - ch / 2, width: cw, height: ch }, c);
     label(c, cl, cx, cy, 16, 'mm-center-text');
@@ -199,7 +199,7 @@
     });
     v.nodes.forEach((n, i) => {
       const p = pos.get(n.id)!, b = box.get(n.id)!;
-      const g = svg('g', { class: `fl-node ${toneClass(n.tone, n.shape === 'diamond' ? 'teal' : n.shape === 'round' ? 'white' : 'amber')}` }, gn);
+      const g = svg('g', { class: `fl-node ${toneClass(n.tone, n.shape === 'diamond' ? 'teal' : n.shape === 'round' ? 'white' : 'teal')}` }, gn);
       g.style.animationDelay = `${i * 45}ms`;
       if (n.shape === 'diamond') svg('polygon', { points: `${p.x},${p.y - b.h / 2} ${p.x + b.w / 2},${p.y} ${p.x},${p.y + b.h / 2} ${p.x - b.w / 2},${p.y}` }, g);
       else svg('rect', { x: p.x - b.w / 2, y: p.y - b.h / 2, width: b.w, height: b.h, rx: n.shape === 'round' ? b.h / 2 : 0 }, g);

@@ -68,13 +68,13 @@
         for (let wy = top + 6; wy < h - base - 4; wy += 7) {
           for (let wx = x + 4; wx < x + bw - 4; wx += 6) {
             const p = r();
-            if (p < lit) { g.fillStyle = p < lit * 0.18 ? 'rgba(79,214,200,0.55)' : 'rgba(255,170,90,0.5)'; g.fillRect(wx, wy, 2, 3); }
+            if (p < lit) { g.fillStyle = p < lit * 0.18 ? 'rgba(228,255,249,0.55)' : 'rgba(95,211,224,0.45)'; g.fillRect(wx, wy, 2, 3); }
           }
         }
         // an occasional sign (original, wordless blocks of neon)
         if (r() > 0.86 && bh > maxH * 0.5) {
           const sx = x + bw * 0.2, sy = top + bh * 0.25, sw = Math.max(6, bw * 0.12), sh = bh * 0.3;
-          const col = r() > 0.5 ? '255,79,139' : '79,214,200';
+          const col = r() > 0.5 ? '143,230,238' : '159,239,200';
           g.shadowColor = `rgba(${col},0.9)`; g.shadowBlur = 14;
           g.fillStyle = `rgba(${col},0.8)`; g.fillRect(sx, sy, sw, sh);
           g.shadowBlur = 0;
@@ -82,9 +82,9 @@
         x += bw + r() * 6;
       }
     };
-    layer(0, h * 0.55, '#0b151a', 0.10, 26);
-    layer(0, h * 0.42, '#081014', 0.16, 34);
-    layer(0, h * 0.28, '#05090c', 0.22, 46);
+    layer(0, h * 0.55, '#0b1d1f', 0.10, 26);
+    layer(0, h * 0.42, '#08191b', 0.16, 34);
+    layer(0, h * 0.28, '#051112', 0.22, 46);
     return c;
   }
 
@@ -108,19 +108,19 @@
   function frame() {
     const r = canvas.getBoundingClientRect();
     const w = r.width, h = r.height;
-    // Sky: night teal-black, day hazy amber; heavier weather greys it out.
+    // Sky: night teal-black, day pale console teal; heavier weather greys it out.
     const grey = kind === 'cloudy' || kind === 'fog' || kind === 'rain' || kind === 'storm' || kind === 'snow';
     const sky = ctx.createLinearGradient(0, 0, 0, h);
-    if (night) { sky.addColorStop(0, grey ? '#0a1114' : '#050b10'); sky.addColorStop(0.6, '#0b1a1e'); sky.addColorStop(1, '#2a160c'); }
-    else { sky.addColorStop(0, grey ? '#4a4f50' : '#6b5a48'); sky.addColorStop(0.55, grey ? '#5c5650' : '#b5743d'); sky.addColorStop(1, '#3a2010'); }
+    if (night) { sky.addColorStop(0, grey ? '#0a1416' : '#040d0f'); sky.addColorStop(0.6, '#0b2224'); sky.addColorStop(1, '#0f3335'); }
+    else { sky.addColorStop(0, grey ? '#3e4c4d' : '#3c6a70'); sky.addColorStop(0.55, grey ? '#52605f' : '#5fa3a8'); sky.addColorStop(1, '#173c3e'); }
     ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
     if (night && (kind === 'clear' || kind === 'partly')) {
       const rs = rng(7);
-      for (let i = 0; i < 90; i++) { const a = 0.25 + rs() * 0.5 * (0.7 + 0.3 * Math.sin(Date.now() / 900 + i)); ctx.fillStyle = `rgba(232,221,207,${a})`; ctx.fillRect(rs() * w, rs() * h * 0.55, 1.2, 1.2); }
+      for (let i = 0; i < 90; i++) { const a = 0.25 + rs() * 0.5 * (0.7 + 0.3 * Math.sin(Date.now() / 900 + i)); ctx.fillStyle = `rgba(228,255,249,${a})`; ctx.fillRect(rs() * w, rs() * h * 0.55, 1.2, 1.2); }
     }
     // City glow at the horizon.
     const glow = ctx.createRadialGradient(w * 0.6, h, 0, w * 0.6, h, h * 0.9);
-    glow.addColorStop(0, night ? 'rgba(255,140,50,0.28)' : 'rgba(255,170,90,0.18)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    glow.addColorStop(0, night ? 'rgba(95,211,224,0.22)' : 'rgba(143,230,238,0.16)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
     if (skyline) ctx.drawImage(skyline, 0, 0, w, h);
     // Weather.

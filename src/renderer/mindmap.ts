@@ -13,9 +13,9 @@
   const note = $<HTMLTextAreaElement>('note');
 
   const TONES: Tone[] = ['amber', 'teal', 'blue', 'pink', 'white', 'rust'];
-  const BRANCH: Tone[] = ['teal', 'amber', 'blue', 'pink', 'rust', 'white'];
+  const BRANCH: Tone[] = ['white', 'blue', 'amber', 'teal', 'pink', 'rust'];
   const FONT = '400 13px Barlow, "Segoe UI", sans-serif';
-  const ROOT_FONT = '400 12px Michroma, "Segoe UI", sans-serif';
+  const ROOT_FONT = '400 13px "Share Tech Mono", Consolas, monospace';
   const H_GAP = 56, V_GAP = 12, MAX_W = 230;
 
   let map: MindMap | null = null;
@@ -42,7 +42,7 @@
     if (cur) out.push(cur);
     return (out.length ? out : ['']).slice(0, 4);
   }
-  const color = (t: Tone | undefined) => getComputedStyle(document.documentElement).getPropertyValue(`--tone-${t ?? 'amber'}`).trim() || '#ff9a3c';
+  const color = (t: Tone | undefined) => getComputedStyle(document.documentElement).getPropertyValue(`--tone-${t ?? 'teal'}`).trim() || '#5fd3e0';
   function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent: Element) {
     const e = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
@@ -62,8 +62,8 @@
   }
   /** The colour a node shows: its own, or its main branch's. */
   function toneOf(id: string): Tone {
-    if (!map) return 'amber';
-    if (map.root.id === id) return map.root.color ?? 'amber';
+    if (!map) return 'teal';
+    if (map.root.id === id) return map.root.color ?? 'teal';
     let res: Tone = 'teal';
     map.root.children.forEach((b, i) => {
       const inherit = (n: MindNode, t: Tone) => { const own = n.color ?? t; if (n.id === id) res = own; n.children.forEach((c) => inherit(c, own)); };

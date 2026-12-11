@@ -272,12 +272,13 @@ Your data is in `%APPDATA%\Ava\` (`settings.json`, `secrets.json`, `calendars.js
 
 ## Design direction
 
-**Blade Runner-style neo-noir** for everything going forward: amber haze rising from below, cold teal from above,
-slow rain, smoke and film grain; thin, widely spaced display type (Michroma) over a quiet body face (Barlow) and
-mono readouts (IBM Plex Mono); mostly square shapes with small chamfers and viewfinder corner ticks; neon that
-flickers rather than glitches; cards that power on like a CRT. Amber = you and primary actions, teal = the
-assistant, pink = busy / halt / danger. Original styling only: no logos, fonts or assets from the films. New UI
-should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `--tone-*`…), never raw colours.
+**Lab terminal** (since 1.2.0): a dark teal CRT console. A fine square survey grid on near-black teal, faint
+scanlines, a dark vignette and a little grain; a glowing cyan title bar on every window; boxed tabs and table rows,
+with a light highlight bar on the open one; small monospace capitals for labels (Share Tech Mono), thin tall numerals
+for the clock and big readouts (Rajdhani), a quiet body face for answers (Barlow); square shapes. Cyan = you and
+primary actions, mint = the assistant, amber = reminders and things that are off, red = busy / halt / danger.
+The app mark is the "Wisp": an open A holding the companion (`ui/mark.svg`, `assets/icon.png`). Original styling
+only. New UI should use the role variables in `ui/theme.css` (`--accent`, `--ai`, `--hot`, `--tone-*`…), never raw colours.
 
 ## Roadmap
 

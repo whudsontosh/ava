@@ -24,7 +24,7 @@ export function openMindmaps(id?: string) {
   win = new BrowserWindow({
     width: w, height: h, minWidth: 640, minHeight: 420,
     x: Math.round(area.x + (area.width - w) / 2), y: Math.round(area.y + (area.height - h) / 2),
-    frame: false, show: false, backgroundColor: '#04080b', title: 'Ava · Mind maps',
+    frame: false, show: false, backgroundColor: '#061113', title: 'Ava · Mind maps',
     icon: path.join(ROOT, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(ROOT, 'dist', 'preload', 'mindmap-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });

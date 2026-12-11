@@ -221,7 +221,7 @@ export function openHome() {
   win = new BrowserWindow({
     width: w, height: h, minWidth: 900, minHeight: 600,
     x: Math.round(area.x + (area.width - w) / 2), y: Math.round(area.y + (area.height - h) / 2),
-    frame: false, show: false, backgroundColor: '#04080b', title: 'Ava · Home',
+    frame: false, show: false, backgroundColor: '#061113', title: 'Ava · Home',
     icon: path.join(ROOT, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(ROOT, 'dist', 'preload', 'home-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });

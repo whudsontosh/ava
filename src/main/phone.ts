@@ -142,7 +142,7 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
     headers(res, TYPES['.webmanifest']);
     res.end(JSON.stringify({
       name: 'Ava', short_name: 'Ava', start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
-      background_color: '#04080b', theme_color: '#04080b', description: 'Your desktop assistant, on your phone.',
+      background_color: '#061113', theme_color: '#5fd3e0', description: 'Your desktop assistant, on your phone.',
       icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
     }));
     return true;

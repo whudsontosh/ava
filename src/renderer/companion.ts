@@ -9,7 +9,8 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
   const ctx = canvas.getContext('2d')!;
   const css = getComputedStyle(document.documentElement);
   const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  const TEAL = color('--tone-teal', '#4fd6c8'), AMBER = color('--tone-amber', '#ff9a3c'), PINK = color('--tone-pink', '#ff4f8b');
+  const TEAL = color('--tone-teal', '#5fd3e0'), AMBER = color('--tone-amber', '#f2c46b'), PINK = color('--tone-pink', '#ff7a7a');
+  const CORE = color('--tone-white', '#e4fff9'); // the heart and eyes: bright console white
 
   let state = 'idle';
   let since = performance.now();
@@ -143,11 +144,11 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     }
     ctx.restore();
 
-    // Core: an amber heart that flickers while talking.
+    // Core: a bright heart that flickers while talking.
     const talk = state === 'talking' ? 0.55 + 0.45 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3)) : state === 'thinking' ? 0.6 + 0.2 * Math.sin(t * 4) : 0.5;
     const core = ctx.createRadialGradient(0, r * 0.45, 0, 0, r * 0.45, r * 0.55);
-    core.addColorStop(0, rgba(AMBER, 0.9 * talk));
-    core.addColorStop(1, rgba(AMBER, 0));
+    core.addColorStop(0, rgba(CORE, 0.9 * talk));
+    core.addColorStop(1, rgba(CORE, 0));
     ctx.fillStyle = core;
     ctx.beginPath(); ctx.arc(0, r * 0.45, r * 0.6, 0, Math.PI * 2); ctx.fill();
 
@@ -157,8 +158,9 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     look.x += (look.tx - look.x) * 0.08; look.y += (look.ty - look.y) * 0.08;
     if (now > blinkAt + 140) blinkAt = now + 2500 + Math.random() * 3500;
     const blinking = now > blinkAt && now < blinkAt + 140;
-    ctx.fillStyle = AMBER;
-    ctx.strokeStyle = AMBER;
+    const EYE = state === 'alert' ? AMBER : CORE;
+    ctx.fillStyle = EYE;
+    ctx.strokeStyle = EYE;
     for (const side of [-1, 1]) {
       const ex = side * r * 0.36 + look.x, ey = -r * 0.25 + look.y;
       if (state === 'happy') {
@@ -167,10 +169,10 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
         const eh = blinking ? 1.2 : state === 'alert' ? r * 0.2 : state === 'listening' ? r * 0.17 : r * 0.12;
         ctx.beginPath();
         ctx.ellipse(ex, ey, r * 0.2, eh / 2 + 2.5, 0, 0, Math.PI * 2);
-        ctx.fillStyle = rgba(AMBER, 0.18); ctx.fill(); // glow
+        ctx.fillStyle = rgba(EYE, 0.18); ctx.fill(); // glow
         ctx.beginPath();
         ctx.ellipse(ex, ey, r * 0.13, eh / 2, 0, 0, Math.PI * 2);
-        ctx.fillStyle = AMBER; ctx.fill();
+        ctx.fillStyle = EYE; ctx.fill();
       }
     }
 
@@ -180,7 +182,7 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
         const a = t * 2.6 + (i * Math.PI * 2) / 3;
         const x = Math.cos(a) * r * 1.45, y = Math.sin(a) * r * 0.55 - r * 0.1;
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = i === 0 ? AMBER : TEAL; ctx.fill();
+        ctx.fillStyle = i === 0 ? CORE : TEAL; ctx.fill();
       }
     }
 
@@ -193,7 +195,7 @@ interface Window { companion: { onState(cb: (s: string) => void): () => void } }
     // Sparks (happy).
     for (const s of sparks) {
       s.x += s.vx; s.y += s.vy; s.vy += 0.05; s.life -= 0.02;
-      ctx.fillStyle = rgba(sparks.indexOf(s) % 2 ? AMBER : TEAL, Math.max(0, s.life));
+      ctx.fillStyle = rgba(sparks.indexOf(s) % 2 ? CORE : TEAL, Math.max(0, s.life));
       ctx.fillRect(s.x * 6, s.y * 6 - r, 2, 2);
     }
     for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1);
