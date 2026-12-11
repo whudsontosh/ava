@@ -233,9 +233,15 @@
           <p class="dim small">Use Ava from your Android phone, anywhere: your Home, questions, notifications, files and a few PC controls. Only phones you pair can get in.</p>
           <label class="tog"><span>Use Ava on my phone</span><input type="checkbox" id="ph-on" /><i></i></label>
           <div class="seg ph-via" id="ph-via" hidden role="radiogroup" aria-label="How the phone reaches Ava">
-            <button data-via="cloudflare" role="radio">CLOUDFLARE TUNNEL</button>
-            <button data-via="tailscale" role="radio">TAILSCALE</button>
+            <button data-via="funnel" role="radio">FUNNEL<small>free, no domain</small></button>
+            <button data-via="cloudflare" role="radio">CLOUDFLARE<small>your domain</small></button>
+            <button data-via="tailscale" role="radio">TAILSCALE<small>on the phone too</small></button>
           </div>
+          <ol class="ph-steps" id="ph-fn" hidden>
+            <li id="ph-f1"><b>Install Tailscale on this PC</b> and sign in (free). The phone doesn't need it. <button class="link" id="ph-fn-get">Get Tailscale</button></li>
+            <li id="ph-f2"><b>Turn on the public address.</b> Ava runs Tailscale Funnel, so your phone can reach it from anywhere. It's slower than Cloudflare for big files. <button class="btn" id="ph-fn-on">TURN ON PUBLIC ADDRESS</button></li>
+            <li id="ph-f3"><b>Pair your phone.</b> Scan the code with the phone's camera, then install the app (or choose Add to Home screen in Chrome). <button class="btn primary" id="ph-pair-fn">PAIR A PHONE</button></li>
+          </ol>
           <ol class="ph-steps" id="ph-cf" hidden>
             <li id="ph-c1"><b>Make a tunnel in Cloudflare.</b> With your domain on Cloudflare: Networking → Tunnels → Create Tunnel (name it Ava), then copy the long token (starts with eyJ) from the install command. <button class="link" id="ph-cf-open">Open Cloudflare</button></li>
             <li id="ph-c2"><b>Add a route</b> on that tunnel: Routes → Add route → Published application, a hostname like <i>ava</i> on your domain, service URL <code id="ph-cf-svc">http://localhost:47123</code>.</li>

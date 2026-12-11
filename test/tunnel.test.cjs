@@ -97,10 +97,20 @@ sleep 30
   assert.equal(clientIp({ 'x-forwarded-for': '198.51.100.2, 10.0.0.1' }, '127.0.0.1'), '198.51.100.2');
   assert.equal(clientIp({}, '127.0.0.1'), '127.0.0.1');
 
-  // Existing Tailscale setups keep Tailscale; new ones get Cloudflare.
+  // Tailscale Funnel
+  const ts = require('../dist/main/tailscale.js');
+  const sv = (funnel) => JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'pc.tail1234.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:47123' } } } }, ...(funnel ? { AllowFunnel: funnel } : {}) });
+  assert.equal(ts.funnelOn(sv({ 'pc.tail1234.ts.net:443': true })), true);
+  assert.equal(ts.funnelOn(sv({ 'pc.tail1234.ts.net:8443': true })), false, 'another port is not ours');
+  assert.equal(ts.funnelOn(sv({ 'pc.tail1234.ts.net:443': false })), false);
+  assert.equal(ts.funnelOn(sv(null)), false);
+  assert.equal(ts.funnelOn('nonsense'), false);
+
+  // Existing Tailscale setups keep Tailscale; new ones start on Funnel.
   const st = require('../dist/main/settings.js');
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ phoneOn: true }));
   assert.equal(st.getSettings().phoneVia, 'tailscale');
+  assert.equal(st.DEFAULTS?.phoneVia ?? 'funnel', 'funnel');
 
   console.log('tunnel ok');
   process.exit(0);

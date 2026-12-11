@@ -62,6 +62,7 @@ const api: GhostApi = {
   phone: () => ipcRenderer.invoke('phone:state'),
   phoneSet: (key, value) => ipcRenderer.invoke('phone:set', key, value),
   phoneServe: () => ipcRenderer.invoke('phone:serve'),
+  phoneFunnel: () => ipcRenderer.invoke('phone:funnel'),
   phonePair: () => ipcRenderer.invoke('phone:pair'),
   phoneTunnel: (token, address) => ipcRenderer.invoke('phone:tunnel', token, address),
   phoneTunnelForget: () => ipcRenderer.invoke('phone:tunnelForget'),

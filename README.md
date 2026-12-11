@@ -56,7 +56,14 @@ screen, run workflows, open a link on the PC, get or set the PC clipboard, and l
 send photos and files from the phone into `%USERPROFILE%\Ava Share\From phone`, and download what's in Ava Share,
 including anything you ask Ava on the PC to "send to my phone".
 
-Settings → Phone offers two ways for the phone to reach Ava:
+Settings → Phone offers three ways for the phone to reach Ava:
+
+**Tailscale Funnel** (1.4, free, no domain; Tailscale on the PC only):
+
+1. Install [Tailscale](https://tailscale.com/download) on the PC and sign in. The phone doesn't need it.
+2. Press **Turn on public address**. Ava runs `tailscale funnel`, which makes `https://your-pc.your-tailnet.ts.net`
+   reachable from the internet (the first time, a page may open to allow Funnel). Funnel traffic goes through
+   Tailscale's relays with a speed limit, so big files are slower than with Cloudflare.
 
 **Cloudflare Tunnel** (1.4, no app needed on the phone besides Ava itself):
 
@@ -68,7 +75,7 @@ Settings → Phone offers two ways for the phone to reach Ava:
 3. Paste the token and the address into Settings → Phone and press **Connect**. Ava checks that the address leads
    back to it, then **Pair a phone** works as below.
 
-**Tailscale** (as before; phones set up before 1.4 stay on it):
+**Tailscale** (as before, Tailscale on the phone too; phones set up before 1.4 stay on it):
 
 1. Install [Tailscale](https://tailscale.com/download) (free) on the PC and the phone, and sign in to both with the
    same account. It's a private network between your own devices: nothing is opened to the internet.
@@ -328,9 +335,9 @@ only. New UI should use the role variables in `ui/theme.css` (`--accent`, `--ai`
   go online. With a Gemini key, that conversation's audio streams to Google's Gemini Live and stops when the request
   goes to Claude (30 s at most). The key is encrypted with Windows (DPAPI) like the Anthropic key.
 - Screenshots are only taken and sent when **SCREEN** is on (or when you press Tab to turn it on).
-- The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only) or
-  a Cloudflare Tunnel (HTTPS through Cloudflare, which can see the traffic like any HTTPS proxy; nothing on the PC
-  listens to the internet). With the tunnel the address is public, so an address that sends 10 wrong keys or pairing
+- The phone server listens on 127.0.0.1 only; phones reach it through Tailscale Serve (HTTPS, your devices only),
+  Tailscale Funnel (public HTTPS through Tailscale's relays) or a Cloudflare Tunnel (HTTPS through Cloudflare, which can see the traffic like any HTTPS proxy; nothing on the PC
+  listens to the internet). With Funnel or the tunnel the address is public, so an address that sends 10 wrong keys or pairing
   codes in 15 minutes is locked out for 15 minutes, and a flood from many addresses locks out everyone not paired.
   The tunnel token is encrypted with Windows (DPAPI) and passed to cloudflared in its environment, not its command line.
   Pairing codes work once, for 10 minutes. Every request needs the phone's key; keys are stored hashed and can be

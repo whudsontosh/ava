@@ -49,8 +49,8 @@ export interface Settings {
   phoneOn: boolean;
   phoneNotify: boolean;
   phonePort: number;
-  /** How the phone reaches Ava: a Cloudflare Tunnel that Ava runs itself, or Tailscale Serve. */
-  phoneVia: 'cloudflare' | 'tailscale';
+  /** How the phone reaches Ava: a Cloudflare Tunnel Ava runs itself, Tailscale Funnel (public, no Tailscale on the phone), or Tailscale Serve. */
+  phoneVia: 'cloudflare' | 'tailscale' | 'funnel';
   /** The Cloudflare Tunnel's public address, e.g. https://ava.example.com (its token is a DPAPI secret). */
   phoneUrl: string;
   /** Say "Hey Ava" to start a conversation (listened for on this PC by Windows' speech recognition). */
@@ -96,7 +96,7 @@ const DEFAULTS: Settings = {
   phoneOn: false,
   phoneNotify: true,
   phonePort: 47123,
-  phoneVia: 'cloudflare',
+  phoneVia: 'funnel',
   phoneUrl: '',
   wakeWord: false,
   wakeMuted: false,

@@ -393,11 +393,17 @@
     $<HTMLInputElement>('ph-on').checked = p.on;
     $<HTMLInputElement>('ph-notify').checked = p.notify;
     const ts = p.tailscale;
-    const cf = p.via === 'cloudflare';
+    const cf = p.via === 'cloudflare', fn = p.via === 'funnel';
     $('ph-via').hidden = !p.on;
+    $('ph-fn').hidden = !p.on || !fn;
+    const f1 = ts.installed && ts.running, f2 = f1 && !!ts.funnel;
+    $('ph-f1').classList.toggle('done', f1);
+    $('ph-f2').classList.toggle('done', f2);
+    $('ph-f2').setAttribute('aria-disabled', String(!f1));
+    $('ph-f3').setAttribute('aria-disabled', String(!f2 || !p.up));
     document.querySelectorAll<HTMLButtonElement>('#ph-via button').forEach((b) => { const on = b.dataset.via === p.via; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     $('ph-cf').hidden = !p.on || !cf;
-    $('ph-steps').hidden = !p.on || cf;
+    $('ph-steps').hidden = !p.on || cf || fn;
     $('ph-cf-svc').textContent = `http://localhost:${p.port}`;
     const t = p.tunnel;
     $('ph-cf-forget').hidden = !t.hasToken;
@@ -421,6 +427,10 @@
       const ok = t.status === 'connected';
       st.className = ok && t.check?.ok ? 'state ok' : t.status === 'starting' ? 'state wait' : 'state';
       st.textContent = (ok && t.check ? t.check.message : t.message || (ok ? 'TUNNEL CONNECTED' : 'NOT CONNECTED')).toUpperCase();
+    }
+    else if (fn && p.up) {
+      st.className = f2 ? 'state ok' : 'state';
+      st.textContent = (f2 ? `${ts.url.replace('https://', '')} · PUBLIC` : !f1 ? ts.message || 'TAILSCALE IS NOT RUNNING' : 'TAILSCALE IS ON. NEXT, TURN ON THE PUBLIC ADDRESS.').toUpperCase();
     }
     else if (!p.up) st.textContent = `AVA COULD NOT START ITS PHONE SERVER ON PORT ${p.port}. ANOTHER APP MAY BE USING IT.`;
     else if (!s1) st.textContent = (ts.message || 'TAILSCALE IS NOT RUNNING').toUpperCase();
@@ -447,7 +457,7 @@
   });
   $<HTMLInputElement>('ph-notify').addEventListener('change', async (e) => showPhone(await g.phoneSet('notify', (e.target as HTMLInputElement).checked)));
   $('ph-get').addEventListener('click', () => window.open('https://tailscale.com/download/windows'));
-  document.querySelectorAll<HTMLButtonElement>('#ph-via button').forEach((b) => b.addEventListener('click', async () => showPhone(await g.phoneSet('via', b.dataset.via as 'cloudflare' | 'tailscale'))));
+  document.querySelectorAll<HTMLButtonElement>('#ph-via button').forEach((b) => b.addEventListener('click', async () => showPhone(await g.phoneSet('via', b.dataset.via as 'cloudflare' | 'tailscale' | 'funnel'))));
   $('ph-cf-open').addEventListener('click', () => window.open('https://dash.cloudflare.com/'));
   $('ph-cf-save').addEventListener('click', async () => {
     const tok = $<HTMLInputElement>('ph-cf-token'), url = $<HTMLInputElement>('ph-cf-url');
@@ -462,6 +472,17 @@
   $('ph-cf-check').addEventListener('click', async () => { const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'CHECKING THE ADDRESS'; showPhone(await g.phoneCheck()); });
   $('ph-cf-forget').addEventListener('click', async () => showPhone(await g.phoneTunnelForget()));
   $('ph-pair-cf').addEventListener('click', () => $('ph-pair').click());
+  $('ph-pair-fn').addEventListener('click', () => $('ph-pair').click());
+  $('ph-fn-get').addEventListener('click', () => window.open('https://tailscale.com/download/windows'));
+  $('ph-fn-on').addEventListener('click', async () => {
+    const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'TURNING ON THE PUBLIC ADDRESS';
+    const r = await g.phoneFunnel();
+    showPhone(r);
+    if (!r.tailscale.funnel && r.tailscale.loginUrl) {
+      st.className = 'state'; st.textContent = 'TAILSCALE NEEDS FUNNEL ALLOWED FOR YOUR ACCOUNT. A PAGE OPENED: ALLOW IT, THEN PRESS THE BUTTON AGAIN.';
+      window.open(r.tailscale.loginUrl);
+    } else if (!r.tailscale.funnel) { st.className = 'state'; st.textContent = (r.output || r.tailscale.message || 'TAILSCALE DID NOT TURN IT ON.').slice(0, 300).toUpperCase(); }
+  });
   $('ph-serve').addEventListener('click', async () => {
     const st = $('ph-state'); st.className = 'state wait'; st.textContent = 'SETTING UP THE ADDRESS';
     const r = await g.phoneServe();

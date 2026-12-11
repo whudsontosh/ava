@@ -158,7 +158,9 @@ export interface GhostApi {
   /** Ava on your phone (Settings → Phone). */
   phone(): Promise<PhoneState>;
   phoneSet(key: 'on' | 'notify', value: boolean): Promise<PhoneState>;
-  phoneSet(key: 'via', value: 'cloudflare' | 'tailscale'): Promise<PhoneState>;
+  phoneSet(key: 'via', value: 'cloudflare' | 'tailscale' | 'funnel'): Promise<PhoneState>;
+  /** Turn on Tailscale Funnel for the phone address. */
+  phoneFunnel(): Promise<PhoneState & { output?: string }>;
   /** Save the Cloudflare tunnel's token and/or its public address, then (re)connect. */
   phoneTunnel(token: string | null, address: string | null): Promise<PhoneState & { error?: string }>;
   phoneTunnelForget(): Promise<PhoneState>;
@@ -180,9 +182,9 @@ export interface PhoneState {
   /** Ava's phone server is listening (on 127.0.0.1 only). */
   up: boolean;
   port: number;
-  tailscale: { installed: boolean; running: boolean; dnsName: string; serving: boolean; url: string; message: string; loginUrl?: string };
+  tailscale: { installed: boolean; running: boolean; dnsName: string; serving: boolean; url: string; message: string; loginUrl?: string; funnel?: boolean };
   /** How the phone reaches Ava, and the address it uses ('' until ready). */
-  via: 'cloudflare' | 'tailscale';
+  via: 'cloudflare' | 'tailscale' | 'funnel';
   url: string;
   tunnel: { status: 'off' | 'no-program' | 'no-token' | 'starting' | 'connected' | 'error'; message: string; hasToken: boolean; program: boolean; connections: number; tunnelId?: string; url: string; check: { ok: boolean; message: string; at: number } | null };
   devices: { id: string; name: string; created: number; lastSeen: number; push: boolean; connected: boolean }[];

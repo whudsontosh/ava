@@ -7,6 +7,8 @@ import path from 'node:path';
 
 export interface TailscaleState {
   installed: boolean; running: boolean; dnsName: string; serving: boolean; url: string; message: string; loginUrl?: string;
+  /** Funnel is on: the address is public (the phone needs no Tailscale). */
+  funnel?: boolean;
 }
 
 function exe(): string | null {
@@ -43,6 +45,14 @@ export function servesPort(serveStatusJson: string, port: number): boolean {
   } catch { return false; }
 }
 
+/** Whether serve config lets the internet in (Funnel) on the HTTPS port. Exported for tests. */
+export function funnelOn(serveStatusJson: string): boolean {
+  try {
+    const j = JSON.parse(serveStatusJson || '{}');
+    return Object.entries(j.AllowFunnel ?? {}).some(([k, v]) => v === true && /:443$/.test(k));
+  } catch { return false; }
+}
+
 export async function tailscaleState(port: number): Promise<TailscaleState> {
   if (!exe()) return { installed: false, running: false, dnsName: '', serving: false, url: '', message: 'Install Tailscale on this PC and on your phone, and sign in to the same account on both.' };
   const st = await run(['status', '--json']);
@@ -51,7 +61,7 @@ export async function tailscaleState(port: number): Promise<TailscaleState> {
   if (!running) return { installed: true, running: false, dnsName, serving: false, url: '', message: 'Tailscale is installed but not connected: open it and sign in.', loginUrl: findLoginUrl(st.out) };
   const sv = await run(['serve', 'status', '--json']);
   const serving = servesPort(sv.out, port);
-  return { installed: true, running, dnsName, serving, url: serving && dnsName ? `https://${dnsName}` : '', message: serving ? 'Ready: your phone can reach Ava at this address.' : 'Connected. Turn on the phone address to finish.' };
+  return { installed: true, running, dnsName, serving, funnel: serving && funnelOn(sv.out), url: serving && dnsName ? `https://${dnsName}` : '', message: serving ? 'Ready: your phone can reach Ava at this address.' : 'Connected. Turn on the phone address to finish.' };
 }
 
 /** Share Ava's phone server on the tailnet over HTTPS (keeps running after restarts). */
@@ -61,5 +71,15 @@ export async function tailscaleServe(port: number): Promise<TailscaleState & { o
   const login = findLoginUrl(r.out);
   return { ...s, output: r.out, loginUrl: login ?? s.loginUrl, message: s.serving ? s.message : login ? 'Tailscale needs HTTPS turned on for your account: open the link, allow it, then press the button again.' : `Tailscale said: ${r.out.slice(0, 300) || 'nothing'}` };
 }
+
+/** Funnel: the same HTTPS address, but reachable from the internet, so the phone doesn't need Tailscale. */
+export async function tailscaleFunnel(port: number): Promise<TailscaleState & { output: string }> {
+  const r = await run(['funnel', '--bg', String(port)], 60_000);
+  const s = await tailscaleState(port);
+  const login = findLoginUrl(r.out);
+  return { ...s, output: r.out, loginUrl: login ?? s.loginUrl, message: s.funnel ? 'Ready: your phone can reach Ava at this address, without Tailscale on the phone.' : login ? 'Tailscale needs Funnel (and HTTPS) allowed for your account: open the link, allow it, then press the button again.' : `Tailscale said: ${r.out.slice(0, 300) || 'nothing'}` };
+}
+/** Back to your devices only (the address stays, through Tailscale). */
+export async function tailscaleFunnelOff(port: number) { await run(['funnel', '--https=443', 'off']); return tailscaleServe(port); }
 
 export async function tailscaleUnserve(port: number) { await run(['serve', '--https=443', 'off']); void port; }

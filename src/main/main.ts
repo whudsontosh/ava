@@ -31,7 +31,7 @@ import QRCode from 'qrcode';
 import { connectedPhones, newPairCode, onConnectionsChange, phoneServerUp, serverNonce, startPhoneServer, stopPhoneServer } from './phone';
 import { cleanUrl, forgetTunnelToken, onTunnelChange, saveTunnelToken, startTunnel, stopTunnel, tunnelState } from './cloudflare';
 import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevice, shareDir } from './phonePush';
-import { tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
+import { tailscaleFunnel, tailscaleFunnelOff, tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
 import { applyWake, setWakeHandlers, stopWake, wakeAvailable, wakeStateText } from './wake';
 import { lastGemini, startTalk, stopTalk } from './talk';
 import { clearGeminiKey, geminiKey, geminiKeyStatus, saveGeminiKey, testGemini } from './gemini';
@@ -329,6 +329,7 @@ function panelSettings(): PanelSettings {
 function phoneAddress(): string {
   const s = getSettings();
   if (s.phoneVia === 'cloudflare') return s.phoneUrl;
+  if (s.phoneVia === 'funnel') return tsCache?.state.funnel ? tsCache.state.url : '';
   return tsCache?.state.serving ? tsCache.state.url : '';
 }
 
@@ -355,7 +356,7 @@ let tsCache: { at: number; state: TailscaleState } | null = null;
 async function phoneState(fresh = false): Promise<PhoneState> {
   const s = getSettings();
   // Tailscale is only asked when it's the chosen way (running tailscale.exe isn't free).
-  if (s.phoneVia === 'tailscale' && (fresh || !tsCache || Date.now() - tsCache.at > 5000)) tsCache = { at: Date.now(), state: await tailscaleState(s.phonePort) };
+  if (s.phoneVia !== 'cloudflare' && (fresh || !tsCache || Date.now() - tsCache.at > 5000)) tsCache = { at: Date.now(), state: await tailscaleState(s.phonePort) };
   tsCache ??= { at: 0, state: { installed: false, running: false, dnsName: '', serving: false, url: '', message: '' } };
   const live = new Set(connectedPhones());
   const tunnel = await tunnelState();
@@ -460,19 +461,27 @@ function wireIpc() {
   ipcMain.handle('mcp:import', () => { const r = importFromClaudeDesktop(); if (r.added.length) restartAgent(); return r; });
   ipcMain.on('mcp:open', () => openMcpFile());
   ipcMain.handle('phone:state', () => phoneState());
-  ipcMain.handle('phone:set', (_e, key: unknown, value: unknown) => {
+  ipcMain.handle('phone:set', async (_e, key: unknown, value: unknown) => {
     if (key === 'on') {
       updateSettings({ phoneOn: !!value });
       if (value) { startPhoneServer(); if (getSettings().phoneVia === 'cloudflare') void startTunnel(); }
       else { stopPhoneServer(); stopTunnel(); }
     }
     if (key === 'via') {
-      const via = value === 'tailscale' ? 'tailscale' : 'cloudflare';
+      const via = value === 'tailscale' || value === 'funnel' ? value : 'cloudflare';
+      const was = getSettings().phoneVia;
       updateSettings({ phoneVia: via });
+      // Leaving Funnel closes the public address (back to your own devices only).
+      if (was === 'funnel' && via !== 'funnel' && tsCache?.state.funnel) tsCache = { at: Date.now(), state: await tailscaleFunnelOff(getSettings().phonePort) };
       if (via === 'cloudflare' && getSettings().phoneOn) void startTunnel(); else stopTunnel();
     }
     if (key === 'notify') updateSettings({ phoneNotify: !!value });
     return phoneState(true);
+  });
+  ipcMain.handle('phone:funnel', async () => {
+    const r = await tailscaleFunnel(getSettings().phonePort);
+    tsCache = { at: Date.now(), state: r };
+    return { ...(await phoneState()), output: r.output };
   });
   ipcMain.handle('phone:serve', async () => {
     const r = await tailscaleServe(getSettings().phonePort);
@@ -505,6 +514,7 @@ function wireIpc() {
     } else {
       const ts = await tailscaleState(getSettings().phonePort);
       if (!ts.serving || !ts.url) return { error: ts.message || 'Set up the phone address first.' };
+      if (getSettings().phoneVia === 'funnel' && !ts.funnel) return { error: 'Turn on the public address (Funnel) first.' };
       base = ts.url;
     }
     const url = `${base}/#pair=${newPairCode()}`;
