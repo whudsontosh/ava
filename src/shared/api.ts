@@ -66,6 +66,7 @@ export interface PanelSettings {
   wakeWord: boolean;
   wakeMuted: boolean;
   wakeSensitivity: 'low' | 'normal' | 'high';
+  talkPatience: 'short' | 'normal' | 'long';
   /** Talk back and forth through Gemini Live when a Gemini key is saved. */
   geminiVoice: boolean;
 }
@@ -209,7 +210,7 @@ export type OverlayEvent =
   | { type: 'select'; image: string }
   | { type: 'voice'; state: 'listening' | 'transcribing' | 'idle'; error?: string; text?: string }
   /** A spoken conversation ("Hey Ava"): live = streamed to Gemini Live; local = recorded until a pause, then Windows' recognizer. */
-  | { type: 'talk'; state: 'start'; mode: 'live' | 'local'; note?: string }
+  | { type: 'talk'; state: 'start'; mode: 'live' | 'local'; note?: string; pauseMs?: number; noSpeechMs?: number; maxMs?: number }
   /** What you said / what Ava (Gemini) said so far in this turn. */
   | { type: 'talk'; state: 'line'; who: 'you' | 'ava'; text: string }
   /** Gemini's voice: 24 kHz 16-bit mono PCM, base64. */

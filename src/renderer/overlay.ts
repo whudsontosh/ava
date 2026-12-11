@@ -600,7 +600,9 @@
   }
   const talkLabel = (t: string) => { const l = talk?.el.querySelector('.l-text'); if (l) l.textContent = t; };
 
-  async function talkStart(mode: 'live' | 'local', note?: string) {
+  let waits = { pause: 2200, noSpeech: 14000, max: 60000 };
+  async function talkStart(mode: 'live' | 'local', note?: string, w?: typeof waits) {
+    if (w) waits = w;
     if (talk) talkMicOff(talk); else {
       stopListening(false);
       closeAsk();
@@ -650,9 +652,10 @@
         const speech = rms > Math.max(0.02, t.floor * 2.5);
         if (speech) { t.heard = true; t.quietSince = 0; }
         else if (t.heard && !t.quietSince) t.quietSince = now;
-        if (t.heard && t.quietSince && now - t.quietSince > 1300) talkLocalSend(t);
-        else if (!t.heard && since > 7000) { talkHalt(); api.talkDone(); listenMessage("Didn't hear a question."); }
-        else if (since > 20000) talkLocalSend(t);
+        // Windows speech: a pause this long means you've finished (Settings → Voice → Wait through pauses).
+        if (t.heard && t.quietSince && now - t.quietSince > waits.pause) talkLocalSend(t);
+        else if (!t.heard && since > waits.noSpeech) { talkHalt(); api.talkDone(); listenMessage("Didn't hear a question."); }
+        else if (since > waits.max) talkLocalSend(t);
       };
       src.connect(node);
       node.connect(ctx.destination);
@@ -764,7 +767,7 @@
       case 'status': showStatus(e.text); break;
       case 'visual': showVisual(e.visual, document.body); break;
       case 'talk':
-        if (e.state === 'start') void talkStart(e.mode, e.note);
+        if (e.state === 'start') void talkStart(e.mode, e.note, { pause: e.pauseMs ?? 2200, noSpeech: e.noSpeechMs ?? 14000, max: e.maxMs ?? 60000 });
         else if (e.state === 'line') talkLine(e.who, e.text);
         else if (e.state === 'audio') talkPlay(e.data);
         else if (e.state === 'hush') { if (talk) { talkHush(talk); talkLabel('LISTENING'); } }

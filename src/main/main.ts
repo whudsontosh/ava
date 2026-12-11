@@ -324,7 +324,7 @@ function panelSettings(): PanelSettings {
     openAtLogin: app.getLoginItemSettings().openAtLogin,
     webSearch: s.webSearch, briefingOn: s.briefingOn, briefingTime: s.briefingTime, briefingCity: s.briefingCity,
     headsUpMinutes: s.headsUpMinutes, shortcuts: currentShortcuts(),
-    wakeWord: s.wakeWord, wakeMuted: s.wakeMuted, wakeSensitivity: s.wakeSensitivity, geminiVoice: s.geminiVoice,
+    wakeWord: s.wakeWord, wakeMuted: s.wakeMuted, wakeSensitivity: s.wakeSensitivity, geminiVoice: s.geminiVoice, talkPatience: s.talkPatience,
   };
 }
 
@@ -436,6 +436,7 @@ function wireIpc() {
         if (value === 'low' || value === 'normal' || value === 'high') { updateSettings({ wakeSensitivity: value }); applyWake(); }
         break;
       case 'geminiVoice': updateSettings({ geminiVoice: !!value }); break;
+      case 'talkPatience': if (value === 'short' || value === 'normal' || value === 'long') updateSettings({ talkPatience: value }); break;
       case 'briefingOn': updateSettings({ briefingOn: !!value }); break;
       case 'briefingTime': if (/^\d{1,2}:\d{2}$/.test(String(value))) updateSettings({ briefingTime: String(value) }); break;
       case 'briefingCity': updateSettings({ briefingCity: String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) }); break;

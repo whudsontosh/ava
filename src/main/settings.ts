@@ -62,6 +62,8 @@ export interface Settings {
   wakeMuted: boolean;
   /** How easily the wake phrase triggers: low = fewest false wakes, high = hears you most easily. */
   wakeSensitivity: 'low' | 'normal' | 'high';
+  /** How long a spoken conversation waits through pauses before it decides you've finished. */
+  talkPatience: 'short' | 'normal' | 'long';
   /** Talk back and forth through Gemini Live (needs a Gemini API key); otherwise Windows' own speech recognition. */
   geminiVoice: boolean;
   /** Gemini Live models to try, in order ([] = Ava's defaults; only set by editing settings.json). */
@@ -106,6 +108,7 @@ const DEFAULTS: Settings = {
   wakeWord: false,
   wakeMuted: false,
   wakeSensitivity: 'normal',
+  talkPatience: 'normal',
   geminiVoice: true,
   geminiModels: [],
   talkMaxSeconds: 30,

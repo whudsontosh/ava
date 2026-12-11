@@ -157,6 +157,13 @@
             </label>
           </div>
           <p class="state" id="wake-state"></p>
+          <div class="row field-row">
+            <label class="grow">Wait through pauses
+              <select data-set="talkPatience" data-str aria-label="How long Ava waits through pauses">
+                <option value="short">Short: answers fastest</option><option value="normal">Normal: room to think</option><option value="long">Long: take your time</option>
+              </select>
+            </label>
+          </div>
           <label class="tog"><span>Talk back and forth with Gemini Live <small>(it can ask a quick question; then Claude answers)</small></span><input type="checkbox" data-set="geminiVoice" /><i></i></label>
           <form class="acct" id="gemini-form" autocomplete="off">
             <p class="state" id="gemini-state"></p>

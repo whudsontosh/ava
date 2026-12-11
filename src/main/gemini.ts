@@ -34,7 +34,8 @@ export const clearGeminiKey = () => deleteSecret('gemini');
 export function voiceInstructions(): string {
   return [
     "You are the voice of Ava, a desktop assistant on the user's Windows PC. You only listen and pass requests on. Another assistant, Claude, does all the work: it has the user's calendar, email, apps, screen, files, reminders and the web, and shows its answer on screen.",
-    'The user woke you by saying "Hey Ava" (the recording may start with it; ignore it). As soon as you know what they want, call ask_claude with their request as one complete, self-contained message: keep their wording, include every detail they gave, and spell out what "it", "that" or "there" refer to. Do not speak before calling it.',
+    'The user woke you by saying "Hey Ava" (the recording may start with it; ignore it). Let them finish: people pause to think, mid-sentence or between thoughts. When they have finished saying what they want, call ask_claude with their request as one complete, self-contained message: keep their wording, include every detail they gave, and spell out what "it", "that" or "there" refer to. Do not speak before calling it.',
+    'If what you heard sounds unfinished (it stops mid-sentence, or ends with "and", "um", "so", "then", or a list that is still going), do not call ask_claude and do not speak: stay silent and keep listening for the rest.',
     'Never answer the request yourself, never guess facts, and never say you can\'t do something: Claude can. Only if the request is genuinely unclear or cut off, ask one very short question out loud, then call ask_claude once they answer.',
     'If they say never mind, cancel, or that they were not talking to you, call cancel.',
     'Keep anything you say to a few words, in the language they speak.',
@@ -45,7 +46,7 @@ const TOOLS = [{
   functionDeclarations: [
     {
       name: 'ask_claude',
-      description: "Hand the user's request to Claude, who does it and shows the answer on screen. Call once, as soon as the request is clear.",
+      description: "Hand the user's request to Claude, who does it and shows the answer on screen. Call once, when the user has finished saying what they want.",
       behavior: 'BLOCKING',
       parameters: { type: 'OBJECT', properties: { request: { type: 'STRING', description: "The user's full request in their words, self-contained (include details from the whole conversation)." } }, required: ['request'] },
     },
@@ -54,14 +55,15 @@ const TOOLS = [{
 }];
 
 /** The first message on the socket. */
-export function buildSetup(model: string, system = voiceInstructions()) {
+export function buildSetup(model: string, system = voiceInstructions(), silenceMs = 1600) {
   return {
     setup: {
       model: model.startsWith('models/') ? model : `models/${model}`,
       generationConfig: { responseModalities: ['AUDIO'] },
       systemInstruction: { parts: [{ text: system }] },
       tools: TOOLS,
-      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 700 } },
+      // How much silence ends your turn. Short pauses to think shouldn't (Settings → Voice → Wait through pauses).
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: Math.round(silenceMs), prefixPaddingMs: 300 } },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
     },
@@ -150,10 +152,10 @@ export class LiveSession {
   private done = false;
   private queue: string[] = [];
 
-  constructor(readonly model: string, key: string, private h: LiveHandlers, make: SocketMaker = realSocket) {
+  constructor(readonly model: string, key: string, private h: LiveHandlers, make: SocketMaker = realSocket, private silenceMs = 1600) {
     this.ws = make(`${LIVE_URL}?key=${encodeURIComponent(key)}`);
     this.ws.binaryType = 'arraybuffer';
-    this.ws.onopen = () => this.ws.send(JSON.stringify(buildSetup(model)));
+    this.ws.onopen = () => this.ws.send(JSON.stringify(buildSetup(model, voiceInstructions(), this.silenceMs)));
     this.ws.onmessage = (ev) => {
       const text = typeof ev.data === 'string' ? ev.data
         : ev.data instanceof ArrayBuffer ? Buffer.from(ev.data).toString('utf8')

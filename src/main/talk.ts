@@ -2,8 +2,9 @@
 //   Gemini Live (if a Gemini key is saved): you talk, it may ask a quick question back, then it hands the whole
 //   request to Claude. Without a key, or if Gemini can't be reached: Windows' own speech recognition hears the
 //   question (until you pause) and it goes straight to Claude.
-// Either way Claude's answer appears at the cursor like any other. Esc cancels. Conversations are capped at
-// talkMaxSeconds (30 s by default); whatever was said by then goes to Claude.
+// Either way Claude's answer appears at the cursor like any other. Esc cancels. How long it waits through pauses,
+// for you to start, and in total comes from Settings → Voice → "Wait through pauses" (PATIENCE below); whatever was
+// said by the end goes to Claude.
 import { globalShortcut } from 'electron';
 import fs from 'node:fs';
 import type { OverlayEvent } from '../shared/api';
@@ -48,8 +49,20 @@ export const talking = () => !!cur;
 export const lastGemini = () => last;
 export function setupTalk(d: TalkDeps) { deps = d; }
 
-const NO_SPEECH_MS = 8000;
-const IDLE_MS = 9000;
+/**
+ * How patient a conversation is (Settings → Voice → "Wait through pauses"):
+ *   pause      silence that counts as "finished" (Gemini's turn detection; Windows speech's recording)
+ *   noSpeech   how long to wait for you to start, once it's listening
+ *   idle       how long it stays open after the last thing either side said
+ *   max        the longest a conversation can run (talkMaxSeconds raises it)
+ * Exported for tests.
+ */
+export const PATIENCE = {
+  short: { pause: 800, localPause: 1300, noSpeech: 8000, idle: 9000, max: 30 },
+  normal: { pause: 1600, localPause: 2200, noSpeech: 14000, idle: 16000, max: 60 },
+  long: { pause: 2800, localPause: 3500, noSpeech: 20000, idle: 25000, max: 90 },
+} as const;
+export const patience = () => PATIENCE[getSettings().talkPatience] ?? PATIENCE.normal;
 const MAX_SENT = 200; // ~20 s of 100 ms chunks
 
 /** Start a conversation. `first` is the wake word event (its audio holds anything said right after "Hey Ava"). */
@@ -60,18 +73,21 @@ export async function startTalk(first?: WakeEvent): Promise<void> {
   cur = t;
   pauseWake();
   try { globalShortcut.register('Escape', () => finish(t, null, '')); } catch { /* another app has Esc */ }
-  t.timers.push(setTimeout(() => finish(t, t.youAll ? stripWake(t.youAll) : null, t.youAll ? undefined : "Didn't hear a question."), Math.max(10, Math.min(120, getSettings().talkMaxSeconds || 30)) * 1000));
+  const p = patience();
+  const maxS = Math.max(p.max, Math.min(180, getSettings().talkMaxSeconds || 0));
+  t.timers.push(setTimeout(() => finish(t, t.youAll ? stripWake(t.youAll) : null, t.youAll ? undefined : "Didn't hear a question."), maxS * 1000));
   await deps.open();
   if (t.ended) return;
   const key = getSettings().geminiVoice ? await geminiKey() : null;
   if (key) {
     t.mode = 'live';
     t.key = key;
-    deps.event({ type: 'talk', state: 'start', mode: 'live' });
+    deps.event({ type: 'talk', state: 'start', mode: 'live', pauseMs: p.localPause, noSpeechMs: p.noSpeech, maxMs: maxS * 1000 });
     deps.companion('listening');
     if (firstAudio) t.sent.push(...chunks(toPcm16(firstAudio.pcm)));
     connect(t, 0);
-    bump(t, NO_SPEECH_MS);
+    // Connecting can take a few seconds: this is only a backstop; the real wait starts when Gemini is ready.
+    bump(t, p.noSpeech + 8000);
   } else {
     await local(t, firstAudio);
   }
@@ -95,7 +111,8 @@ async function local(t: Talk, firstAudio: { wav: Buffer } | null, note?: string)
     if (q.split(/\s+/).filter(Boolean).length >= 2) return finish(t, q);
   }
   if (t.ended) return;
-  deps!.event({ type: 'talk', state: 'start', mode: 'local', note });
+  const p = patience();
+  deps!.event({ type: 'talk', state: 'start', mode: 'local', note, pauseMs: p.localPause, noSpeechMs: p.noSpeech, maxMs: Math.max(p.max, Math.min(180, getSettings().talkMaxSeconds || 0)) * 1000 });
   deps!.companion('listening');
 }
 
@@ -118,7 +135,7 @@ function connect(t: Talk, i: number) {
       }
       finish(t, t.youAll ? stripWake(t.youAll) : null, t.youAll ? undefined : 'Gemini hung up before hearing a question.');
     },
-  }, deps!.socket);
+  }, deps!.socket, patience().pause);
   t.live = s;
   for (const c of t.sent) s.audio(c);
 }
@@ -128,6 +145,8 @@ function onAction(t: Talk, a: LiveAction) {
   switch (a.kind) {
     case 'ready':
       last = { model: t.live!.model, error: '', at: Date.now() };
+      // Now it's really listening: give them the full wait to start (unless they already have).
+      if (!t.heard) bump(t, patience().noSpeech);
       break;
     case 'you':
       if (t.last !== 'you') t.youTurn = '';
@@ -167,7 +186,7 @@ function onAction(t: Talk, a: LiveAction) {
 }
 
 /** Nothing heard for a while: before any speech, give up; after some, send what was said. */
-function bump(t: Talk, ms = IDLE_MS) {
+function bump(t: Talk, ms: number = patience().idle) {
   if (t.idle) clearTimeout(t.idle);
   t.idle = setTimeout(() => finish(t, t.youAll ? stripWake(t.youAll) : null, t.youAll ? undefined : "Didn't hear a question."), ms);
 }
