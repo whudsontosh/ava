@@ -32,7 +32,7 @@ import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 DEFAULT_CONFIG = "/var/lib/ava-vault/config.json"
 TRASH = ".ava-trash"
 TRASH_DAYS = 30
@@ -658,7 +658,8 @@ class Handler(BaseHTTPRequestHandler):
         ip = self.client_address[0]
         # Through Tailscale Funnel every request comes from this machine: use the address Tailscale passes on.
         if ip in ("127.0.0.1", "::1"):
-            fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            # The last entry is the one Tailscale added; anything before it came from the client and can be made up.
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
             if fwd:
                 return fwd
         return ip

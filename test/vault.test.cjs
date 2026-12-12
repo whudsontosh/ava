@@ -198,6 +198,8 @@ const port = 47300 + Math.floor(Math.random() * 500);
     const badKey = (ip) => new Promise((res) => { const q = https.request({ host: '127.0.0.1', port, path: '/notes', method: 'GET', rejectUnauthorized: false, headers: { Authorization: 'Bearer nope', 'X-Forwarded-For': ip } }, (rs) => { rs.resume(); res(rs.statusCode); }); q.end(); });
     for (let k = 0; k < 10; k++) await badKey('203.0.113.9');
     assert.equal(await badKey('203.0.113.9'), 429, 'the guesser is locked out');
+    // a made-up X-Forwarded-For from the client comes first; Tailscale's real address is last, so it can't dodge the lockout
+    assert.equal(await badKey('198.51.100.' + 7 + ', 203.0.113.9'), 429, 'a faked forwarded address does not help');
     assert.equal((await V2.notesIndex()).notes.length, 0, 'everyone else still gets in');
 
     // The certificate is pinned: another server at the Pi's address is refused.
