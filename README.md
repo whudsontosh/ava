@@ -37,9 +37,9 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   inside), read them (text, PDF, Word, images), save notes there, and sort folders; your phone browses and uploads to
   it through Ava. Changes ask first, and "delete" goes to a trash that keeps things for 30 days. See
   [pi/README.md](pi/README.md).
-- **Notes** (phone app → *Notes* tab, made for a tablet with a pen such as a Samsung with an S Pen): handwritten
-  notes on lined, grid or blank pages, sorted into folders and tags, and kept on your Pi. The pen writes with
-  pressure, your palm is ignored, a finger scrolls, and the pen's side button erases. Tap **AVA** to check a page:
+- **Notes** (Android app → *Notes* tab, made for a tablet with a pen such as a Samsung with an S Pen): handwritten
+  notes on lined, grid or blank pages, sorted into folders and tags, and kept on your Pi. The app is native, so the
+  pen draws with low latency; it writes with pressure, your palm is ignored, a finger scrolls, and the pen's side button erases. Tap **AVA** to check a page:
   *Fix mistakes* (numbered pins on the lines, which you tick done or remove), *Fill gaps*, *Tidy into text* (a typed
   copy with real maths), *Quiz me* and *Add diagrams*, or just ask by typing or speaking. Notes save on the tablet
   first, so you can write offline; they go to the Pi when it can be reached, straight to it if you ran
@@ -103,9 +103,10 @@ Settings → Phone offers three ways for the phone to reach Ava:
    turn on HTTPS for your network; a page opens for that.
 
 Then press **Pair a phone**. Install [Ava for Android](https://github.com/whudsontosh/ava-android/releases/latest)
-on the phone, open it and tap **Scan pairing code**. (Or scan the code with the phone's camera and, in Chrome, choose
-**Add to Home screen**.) Tap **Turn on** for notifications. Ava serves `/.well-known/assetlinks.json` so Chrome lets
-the app show it full screen.
+on the phone, open it and tap **Scan pairing code**. Since 2.0 it's a native app (smoother, and the Notes pen has
+low latency); it collects Ava's notifications itself from `/api/notifications` and the live event stream, at once
+with **Stay connected** on, otherwise within about 15 minutes. (You can still scan the code with the phone's camera
+and use the web version in Chrome, with Web Push notifications.)
 
 Each phone gets its own key (only a hash of it is kept on the PC); unpair it in Settings → Phone. The PC has to be on
 and Ava running.
@@ -272,11 +273,11 @@ src/main/hands.ts       drives ava-hands.exe (UI Automation + SendInput) and ava
 src/main/home.ts        the Home window: data, tools list, calendar/inbox sync
 src/main/weather.ts     Open-Meteo weather (cached 15 min) and the moon
 src/main/phone.ts       the phone app's server (127.0.0.1 only): pairing, API, live events, the phone's conversation
-src/main/phonePush.ts   paired phones, notifications (Web Push), the Ava Share folder, send_to_phone
+src/main/phonePush.ts   paired phones, notifications (Web Push, and the list the Android app collects), the Ava Share folder, send_to_phone
 src/main/tailscale.ts   finds Tailscale, reads its status, runs `tailscale serve`
 src/main/cloudflare.ts  Cloudflare Tunnel: runs the bundled cloudflared.exe with your tunnel token (the phone needs no VPN)
 src/main/guard.ts       locks out addresses that guess wrong tokens or pairing codes
-src/renderer/phone.ts   the phone app (ui/phone.html, phone.css, phone-sw.js)
+src/renderer/phone.ts   the phone web app (ui/phone.html, phone.css, phone-sw.js); ui/visual.html draws visuals inside the Android app
 src/main/capture.ts     screenshots via Windows' own functions (the monitor under the mouse)
 native/                 C# source of the helpers; native/build.ps1 compiles them on GitHub's Windows runners
 src/main/companion.ts   the animated companion window

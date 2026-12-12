@@ -20,7 +20,7 @@ import { log } from './log';
 import { sdkServers } from './mcp';
 import { saveNote } from './notes';
 import { avaTools, makeAllowMcp, runWorkflow, systemPromptText, toolContext } from './overlay';
-import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
+import { addDevice, deviceForToken, listDevices, notifyPhone, noticesSince, onNotice, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
 import { getSettings } from './settings';
 import { clientIp, Guard } from './guard';
 import { assetLinks } from './assetlinks';
@@ -131,6 +131,7 @@ function noteAgent(): Agent {
   return notesAgent;
 }
 onNoteChange((id) => send('note', { id }));
+onNotice((n) => send('notify', n));
 
 // A project chat on the phone (its own Agent; the Projects window has another, see projectChat.ts).
 let projectChat: ProjectChat | null = null;
@@ -478,6 +479,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (notesFor !== id) { a.clear(); notesFor = id; }
       return json(res, 200, await a.send(text, pages));
     }
+    case 'GET /api/notifications': return json(res, 200, noticesSince(Number(url.searchParams.get('since')) || 0));
     case 'GET /api/push-key': return json(res, 200, { key: (await vapidKeys()).publicKey });
     case 'POST /api/push': { const b = await body(req); setPush(dev.id, b.subscription ?? null); return json(res, 200, { ok: true }); }
     case 'POST /api/push-test': await notifyPhone('Ava', 'Notifications work. You will hear from me here.', { tag: 'test' }); return json(res, 200, { ok: true });

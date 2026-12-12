@@ -82,8 +82,25 @@ export async function vapidKeys() {
 }
 
 /** Notify every paired phone that allowed notifications. */
+// ---- notifications the Android app collects itself (it has no Web Push): live over the event stream, and from this
+// list when it checks in the background ------------------------------------------------------------------------------
+export interface PhoneNotice { seq: number; title: string; body: string; tag?: string; url?: string; at: number }
+const notices: PhoneNotice[] = [];
+let noticeSeq = Date.now();
+const noticeListeners = new Set<(n: PhoneNotice) => void>();
+export const onNotice = (fn: (n: PhoneNotice) => void) => { noticeListeners.add(fn); return () => noticeListeners.delete(fn); };
+/** Notices newer than `since` (kept for a day, at most 50). */
+export function noticesSince(since: number): { items: PhoneNotice[]; seq: number } {
+  const cut = Date.now() - 24 * 3600_000;
+  while (notices.length && notices[0].at < cut) notices.shift();
+  return { items: notices.filter((n) => n.seq > since), seq: noticeSeq };
+}
+
 export async function notifyPhone(title: string, body: string, opts: { url?: string; tag?: string } = {}) {
   if (!getSettings().phoneOn || !getSettings().phoneNotify) return;
+  const n: PhoneNotice = { seq: ++noticeSeq, title: title.slice(0, 80), body: body.slice(0, 300), tag: opts.tag, url: opts.url, at: Date.now() };
+  notices.push(n); if (notices.length > 50) notices.shift();
+  for (const fn of noticeListeners) { try { fn(n); } catch { /* fine */ } }
   const targets = listDevices().filter((d) => d.push);
   if (!targets.length) return;
   try {
