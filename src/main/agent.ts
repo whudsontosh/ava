@@ -105,7 +105,7 @@ export class Agent {
     accountReady().then((problem) => { if (!problem) this.ensure().catch(() => {}); });
   }
 
-  async send(text: string, shot?: Screenshot): Promise<{ id: string }> {
+  async send(text: string, shot?: Screenshot | Screenshot[]): Promise<{ id: string }> {
     const id = randomUUID();
     if (this.reply) this.stop();
     const problem = await accountReady();
@@ -118,9 +118,9 @@ export class Agent {
       const s = await this.ensure();
       const now = new Date().toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       const content: Exclude<MessageParam['content'], string>[number][] = [];
-      if (shot) {
-        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot.data } });
-        content.push({ type: 'text', text: shot.note });
+      for (const s1 of Array.isArray(shot) ? shot : shot ? [shot] : []) {
+        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: s1.data } });
+        content.push({ type: 'text', text: s1.note });
       }
       content.push({ type: 'text', text: `(Local time: ${now})\n\n${text}` });
       const msg: SDKUserMessage = { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };

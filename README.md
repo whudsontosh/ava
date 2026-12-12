@@ -37,6 +37,14 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   inside), read them (text, PDF, Word, images), save notes there, and sort folders; your phone browses and uploads to
   it through Ava. Changes ask first, and "delete" goes to a trash that keeps things for 30 days. See
   [pi/README.md](pi/README.md).
+- **Notes** (phone app → *Notes* tab, made for a tablet with a pen such as a Samsung with an S Pen): handwritten
+  notes on lined, grid or blank pages, sorted into folders and tags, and kept on your Pi. The pen writes with
+  pressure, your palm is ignored, a finger scrolls, and the pen's side button erases. Tap **AVA** to check a page:
+  *Fix mistakes* (numbered pins on the lines, which you tick done or remove), *Fill gaps*, *Tidy into text* (a typed
+  copy with real maths), *Quiz me* and *Add diagrams*, or just ask by typing or speaking. Notes save on the tablet
+  first, so you can write offline; they go to the Pi when it can be reached, straight to it if you ran
+  `sudo ava-vault public on` there (your PC can be off), otherwise through Ava on your PC. Checking with Ava needs
+  your PC on.
 - **Projects** (panel → *Projects*, the tray, Home, or just ask "open my kitchen project"): long chats in a window
   of their own. Each project keeps instructions for Claude, pinned notes, text files and its own memory of decisions,
   and holds any number of chats. A chat is saved by Claude Code, so it carries on where you left off, even after a
@@ -281,6 +289,8 @@ src/main/workspaces.ts  Workspace pages: step tree, sliders, graph
 src/main/workspaceTools.ts  Claude's workspace_ tools · workspaceWindow.ts the window (ui/workspace.html, src/renderer/workspace.ts)
 src/main/vault.ts       Pi storage client: pairing (certificate checked against the code, then pinned), list/search/read/save/move/trash
 src/main/vaultTools.ts  Claude's storage_ tools
+src/main/notesTools.ts  Claude's note_ tools (marks, typed copy, quiz, diagrams with the SVG cleaned)
+src/renderer/notes.ts   the phone's Notes tab: pen canvas, offline store (IndexedDB), sync with the Pi, Ava's panel
 pi/                     the Pi side: ava_vault.py (the service) and install.sh (one-command setup)
 src/main/projects.ts    projects (projects/<id>/): instructions, notes, memory, files, chats and their messages
 src/main/projectChat.ts a conversation inside a project (saved Claude Code session, resumed later; window or phone)
@@ -344,7 +354,9 @@ only. New UI should use the role variables in `ui/theme.css` (`--accent`, `--ai`
 - Pi storage: the Pi's service listens on your home network only (port 47200), over HTTPS with its own certificate.
   Pairing checks that certificate against the code shown on the Pi, and from then on Ava trusts only it. Each paired
   PC has its own key (the Pi stores only a hash); wrong keys or codes lock an address out for 15 minutes. The phone
-  reaches the Pi only through Ava on your PC. Paths can't leave the storage folder, uploads never overwrite, and
+  reaches the Pi through Ava on your PC, unless you run `sudo ava-vault public on`: that gives
+  the Pi a public HTTPS address through Tailscale Funnel so your tablet can reach it directly. It is open to the
+  internet, but every request needs a paired key and the lockout still applies. `sudo ava-vault public off` closes it. Paths can't leave the storage folder, uploads never overwrite, and
   deletes go to `.ava-trash` for 30 days.
 
 - Using apps is off until you switch it on, asks before each app (per conversation), shows a "USING …" banner while

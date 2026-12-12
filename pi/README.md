@@ -44,7 +44,9 @@ Ava couldn't reach the Pi either. Two steps get around it:
 | --- | --- |
 | `sudo ava-vault pair` | A new pairing code (works once, for 30 minutes) |
 | `sudo ava-vault status` | Storage folder, free space, address, paired PCs |
-| `sudo ava-vault unpair NAME` | Remove a paired PC |
+| `sudo ava-vault unpair NAME` | Remove a paired PC or tablet |
+| `sudo ava-vault public on` | Give the Pi a public address (Tailscale Funnel) so your tablet's notes reach it without your PC |
+| `sudo ava-vault public off` | Close that address again |
 | `sudo systemctl restart ava-vault` | Restart the service |
 | `journalctl -u ava-vault` | Its log |
 
@@ -61,6 +63,20 @@ Run the installer again to update; it keeps your storage and paired PCs.
   them.
 
 Your phone's **Files** tab has an **On my Pi** section: browse, search, download, and upload into any folder.
+
+## Notes from your tablet
+
+Handwritten notes from the phone app's **Notes** tab are saved in `Notes/<folder>/<title> [id].avanote`, with a
+`.md` copy beside each one (title, tags, Ava's typed version and quiz) so Ava's search finds what you wrote.
+
+By default the tablet reaches the Pi through Ava on your PC. To make it work with your PC off:
+
+1. On the Pi, run `sudo ava-vault public on` (Tailscale must be set up; see above). It prints the public address.
+2. In the tablet's Notes tab, tap **CONNECT STRAIGHT TO MY PI** while Ava on your PC is running. The tablet gets its
+   own key, and from then on saves straight to the Pi.
+
+The tablet keeps every note on itself too, so you can write offline; it syncs when it can reach the Pi. If the same
+note was changed in two places, you get both copies. Asking Ava to check a page still needs your PC on.
 
 ## How it's built
 

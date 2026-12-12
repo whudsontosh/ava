@@ -140,9 +140,27 @@ runuser -u "$SVC_USER" -- test -w "$STORAGE" || note "Warning: the service can't
 # ---- the ava-vault command ------------------------------------------------------------------------------------------
 cat > /usr/local/bin/ava-vault <<EOF
 #!/bin/sh
-# ava-vault pair | status | unpair NAME   (run with sudo)
+# ava-vault pair | status | unpair NAME | public on|off   (run with sudo)
 [ "\$(id -u)" -eq 0 ] || { echo "Run it with sudo: sudo ava-vault \$*"; exit 1; }
-exec runuser -u $SVC_USER -- /usr/bin/python3 $APP_DIR/ava_vault.py "\$@" --config $CONFIG
+run() { runuser -u $SVC_USER -- /usr/bin/python3 $APP_DIR/ava_vault.py "\$@" --config $CONFIG; }
+if [ "\$1" = public ]; then
+  # A public HTTPS address through Tailscale Funnel, so your tablet reaches the Pi without your PC.
+  command -v tailscale >/dev/null || { echo "Install Tailscale first:  curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"; exit 1; }
+  case "\$2" in
+    on)
+      tailscale funnel --bg https+insecure://localhost:$PORT || { echo "Tailscale didn't turn Funnel on (open any link it printed to allow Funnel, then try again)."; exit 1; }
+      host=\$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+      run set-public "https://\$host"
+      echo "Public address on: https://\$host  (only devices you pair can use it; Ava on your PC pairs your tablet)." ;;
+    off)
+      tailscale funnel --https=443 off >/dev/null 2>&1 || true
+      run set-public ""
+      echo "Public address off: the Pi is reachable from your own devices only." ;;
+    *) echo "Use: sudo ava-vault public on   or   sudo ava-vault public off"; exit 1 ;;
+  esac
+  exit 0
+fi
+run "\$@"
 EOF
 chmod 755 /usr/local/bin/ava-vault
 
@@ -192,6 +210,7 @@ curl -fsk "https://127.0.0.1:$PORT/info" >/dev/null 2>&1 || { journalctl -u ava-
 say "Done. Ava Vault is running and starts by itself."
 /usr/local/bin/ava-vault pair
 note "Lost the code? Run:  sudo ava-vault pair     ·  Check it:  sudo ava-vault status"
+note "Tablet without your PC? Run:  sudo ava-vault public on   (needs Tailscale here)"
 if ! command -v tailscale >/dev/null; then
   note "On a campus or shared network, your PC may not be able to reach the Pi directly. Install Tailscale here"
   note "(curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up), then run: sudo ava-vault pair"

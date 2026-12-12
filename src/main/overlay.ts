@@ -33,6 +33,7 @@ import { onExpand, openMindmaps } from './mindmapWindow';
 import { openProjects } from './projectWindow';
 import { makeVaultTools } from './vaultTools';
 import { makeWorkspaceTools } from './workspaceTools';
+import { makeNotesTools } from './notesTools';
 import { createProject, createThread, findProject, listProjects } from './projects';
 import { checkVisuals, SHOW_VISUALS_DESCRIPTION, SHOW_VISUALS_NAME, showVisualsShape } from './visuals';
 import { transcribe } from './voice';
@@ -292,6 +293,7 @@ Steps: {do: open, target: url | app name | file/folder path} Â· {do: wait, ms} Â
     ...makeTools(ctx),
     ...makeVaultTools(ctx),
     ...makeWorkspaceTools(),
+    ...makeNotesTools(),
     ...makeControlTools(ctx),
     sendToPhoneTool,
   ];

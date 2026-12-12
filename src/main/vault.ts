@@ -255,3 +255,30 @@ export async function vaultDownloadTo(p: string, dir: string): Promise<string> {
   fs.renameSync(tmp, dest);
   return dest;
 }
+
+// ---- notes (stored and managed by the Pi; the tablet saves ink, Ava adds marks) -------------------------------------
+
+export interface NoteSummary { id: string; title: string; folder: string; tags: string[]; updated: string; urev: number; arev: number; pages: number; marks: number; path: string }
+export interface NoteMark { id?: string; page: number; from: number; to: number; kind: 'fix' | 'gap' | 'note'; text: string; done?: boolean }
+export interface NoteAva {
+  marks: NoteMark[];
+  diagrams: { id?: string; page: number; line: number; svg: string; caption?: string }[];
+  texts: { id?: string; kind: 'tidy' | 'transcript'; page?: number; markdown: string }[];
+  quizzes: { id?: string; items: { q: string; a: string }[] }[];
+}
+export const notesIndex = () => json<{ notes: NoteSummary[]; folders: string[] }>('GET', '/notes');
+export const noteGet = (id: string) => json<Record<string, unknown> & { id: string; title: string; ava: NoteAva; pages: unknown[] }>('GET', '/notes/get', { query: { id } });
+export const noteAva = (id: string, change: { add?: Partial<NoteAva>; done?: string[]; remove?: string[] }) => json<{ ava: NoteAva; arev: number }>('POST', '/notes/ava', { json: { id, ...change } });
+
+/** Ask the Pi for a one-time code to pair the tablet directly, and its public address (if it has one). */
+export const vaultPairCode = () => json<{ code: string; public_url: string | null; name: string }>('POST', '/pair-code', { json: {} });
+
+/** The tablet's note requests when it goes through the PC (no direct route to the Pi): passed on as they are. */
+export async function notesProxy(method: 'GET' | 'POST' | 'PUT', sub: string, query: Record<string, string>, body?: unknown): Promise<{ status: number; body: unknown }> {
+  const allowed = ['/notes', '/notes/get', '/notes/put', '/notes/ava', '/notes/delete', '/notes/folder'];
+  if (!allowed.includes(sub)) return { status: 404, body: { error: 'Unknown request.' } };
+  const r = await call(method, sub, { query, ...(body !== undefined ? { json: body } : {}), timeout: 60_000 });
+  let j: unknown = {};
+  try { j = JSON.parse(r.body.toString('utf8') || '{}'); } catch { /* not JSON */ }
+  return { status: r.status, body: j };
+}
