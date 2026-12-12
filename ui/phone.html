@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/ui/theme.css" />
   <link rel="stylesheet" href="/ui/visuals.css" />
   <link rel="stylesheet" href="/ui/phone.css" />
+  <link rel="stylesheet" href="/node_modules/katex/dist/katex.min.css" />
+  <link rel="stylesheet" href="/ui/notes.css" />
 </head>
 <body>
   <!-- Not paired yet -->
@@ -120,6 +122,75 @@
         <section class="card"><h2>FROM MY PC</h2><ul class="list" id="to-phone"></ul></section>
         <section class="card"><h2>SENT FROM THIS PHONE</h2><ul class="list" id="from-phone"></ul></section>
       </section>
+      <section class="tab notes" id="tab-notes" data-tab="notes" hidden>
+        <!-- Library: folders, tags, search, notes -->
+        <div class="nb-lib" id="nb-lib">
+          <aside class="nb-side">
+            <input class="nb-search" id="nb-search" type="search" placeholder="Search notes…" enterkeyhint="search" />
+            <div class="nb-sect"><span>FOLDERS</span><button class="nb-mini" id="nb-new-folder" title="New folder">+</button></div>
+            <ul class="nb-folders" id="nb-folders"></ul>
+            <div class="nb-sect"><span>TAGS</span></div>
+            <div class="nb-tags" id="nb-tags"></div>
+            <div class="nb-sync" id="nb-sync"></div>
+            <button class="nb-direct" id="nb-direct" hidden>CONNECT STRAIGHT TO MY PI</button>
+          </aside>
+          <div class="nb-list-wrap">
+            <div class="nb-list-head"><b id="nb-where">ALL NOTES</b><button class="nb-btn primary" id="nb-new">+ NOTE</button></div>
+            <ul class="nb-list" id="nb-list"></ul>
+          </div>
+        </div>
+
+        <!-- Editor -->
+        <div class="nb-ed" id="nb-ed" hidden>
+          <div class="nb-bar">
+            <button class="nb-icon" id="nb-back" title="Back to notes" aria-label="Back">‹</button>
+            <input class="nb-title" id="nb-title" maxlength="120" aria-label="Note title" />
+            <span class="nb-tools" role="toolbar" aria-label="Tools">
+              <button class="nb-tool on" data-tool="pen" title="Pen">✎</button>
+              <button class="nb-tool" data-tool="hl" title="Highlighter">▮</button>
+              <button class="nb-tool" data-tool="erase" title="Eraser (or the pen's button)">⌫</button>
+              <span class="nb-colors" id="nb-colors"></span>
+              <span class="nb-widths" id="nb-widths"></span>
+              <button class="nb-icon" id="nb-undo" title="Undo" aria-label="Undo">↶</button>
+              <button class="nb-icon" id="nb-redo" title="Redo" aria-label="Redo">↷</button>
+            </span>
+            <button class="nb-icon" id="nb-more" title="Note settings" aria-label="Note settings">⋯</button>
+            <button class="nb-ava-btn" id="nb-ava-btn" title="Ask Ava about this note">AVA</button>
+          </div>
+          <div class="nb-more" id="nb-more-panel" hidden>
+            <label>Folder <select id="nb-folder"></select></label>
+            <label>Tags <input id="nb-tagsin" placeholder="exam, week 3" /></label>
+            <label>Paper <select id="nb-paper"><option value="lined">Lined</option><option value="grid">Grid</option><option value="blank">Blank</option></select></label>
+            <label class="nb-check"><input type="checkbox" id="nb-dark" /> Dark paper</label>
+            <label class="nb-check"><input type="checkbox" id="nb-finger" /> Draw with finger</label>
+            <button class="nb-btn danger" id="nb-delete">DELETE NOTE</button>
+          </div>
+          <div class="nb-body">
+            <div class="nb-pages" id="nb-pages"></div>
+            <aside class="nb-ava" id="nb-ava" hidden>
+              <div class="nb-ava-tabs" role="tablist">
+                <button class="on" data-pane="ask">ASK</button><button data-pane="typed">TYPED</button><button data-pane="quiz">QUIZ</button><button class="nb-icon" id="nb-ava-x" aria-label="Close">✕</button>
+              </div>
+              <div class="nb-pane" data-pane="ask">
+                <div class="nb-quick">
+                  <button data-mode="fix">✓ CHECK</button><button data-mode="gaps">◌ GAPS</button><button data-mode="tidy">¶ TIDY</button><button data-mode="quiz">? QUIZ</button><button data-mode="diagram">◇ DIAGRAM</button>
+                </div>
+                <label class="nb-scope"><input type="checkbox" id="nb-allpages" /> Whole note (not just this page)</label>
+                <div class="nb-chat" id="nb-chat"></div>
+                <form class="nb-askf" id="nb-askf">
+                  <button type="button" class="nb-icon nb-mic" id="nb-mic" title="Talk to Ava" aria-label="Talk">🎤</button>
+                  <input id="nb-askin" placeholder="Ask about this page…" />
+                  <button class="nb-btn primary" id="nb-send">SEND</button>
+                </form>
+                <label class="nb-check nb-speak"><input type="checkbox" id="nb-speak" /> Read Ava's answers aloud</label>
+              </div>
+              <div class="nb-pane" data-pane="typed" hidden><div class="nb-typed" id="nb-typed"></div></div>
+              <div class="nb-pane" data-pane="quiz" hidden><div class="nb-quiz" id="nb-quiz"></div></div>
+            </aside>
+          </div>
+          <div class="nb-pop" id="nb-pop" hidden></div>
+        </div>
+      </section>
     </main>
 
     <nav class="tabs" id="tabs">
@@ -127,12 +198,15 @@
       <button data-go="ask">ASK</button>
       <button data-go="pc">PC</button>
       <button data-go="files">FILES</button>
+      <button data-go="notes">NOTES</button>
     </nav>
     <div class="toast" id="toast" hidden></div>
     <div class="viewer" id="viewer" hidden><img id="viewer-img" alt="Your PC's screen, full size" /></div>
   </div>
   <script src="/dist/ui/renderer/markdown.js"></script>
   <script src="/dist/ui/renderer/visuals2d.js"></script>
+  <script src="/node_modules/katex/dist/katex.min.js"></script>
   <script src="/dist/ui/renderer/phone.js"></script>
+  <script src="/dist/ui/renderer/notes.js"></script>
 </body>
 </html>

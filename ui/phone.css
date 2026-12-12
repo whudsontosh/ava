@@ -38,7 +38,7 @@ input, textarea { font: inherit; color: var(--ink); }
 .clock { margin-left: auto; font: 13px var(--font-mono); color: var(--accent-ink); font-variant-numeric: tabular-nums; }
 main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .tab { padding: 14px 14px 24px; display: grid; gap: 12px; align-content: start; }
-.tabs { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: rgba(4, 14, 15, .96); padding-bottom: env(safe-area-inset-bottom); }
+.tabs { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); background: rgba(4, 14, 15, .96); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { height: 56px; font: 400 11.5px/1 var(--font-display); letter-spacing: .11em; color: var(--ink-3); border-top: 2px solid transparent; }
 .tabs button.on { color: var(--accent-ink); background: var(--accent-hi); border-top-color: var(--accent-hi); }
 

@@ -25,6 +25,12 @@
     if (!r.ok) throw new Error(j.error || `Your PC answered ${r.status}`);
     return j;
   }
+  // The Notes tab (notes.ts) uses the same connection to the PC.
+  const bridgeListeners = new Map<string, Array<(d: unknown) => void>>();
+  (window as unknown as { avaPhone: unknown }).avaPhone = {
+    call, token: () => token, toast: (t: string) => toast(t),
+    on: (type: string, fn: (d: unknown) => void) => { if (!bridgeListeners.has(type)) bridgeListeners.set(type, []); bridgeListeners.get(type)!.push(fn); },
+  };
   let toastTimer = 0;
   function toast(t: string) { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { e.hidden = true; }, 4000); }
 
@@ -53,6 +59,8 @@
     document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === tab));
     if (tab === 'files') { void loadFiles(); void loadPi(); }
     if (tab === 'ask') { setTimeout(() => $('log').scrollTo(0, 1e9), 0); void loadProjects(); }
+    document.body.classList.toggle('notes-on', tab === 'notes');
+    if (tab === 'notes') (window as unknown as { avaNotes?: { open(): void } }).avaNotes?.open();
   }
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.go!)));
   navigator.serviceWorker?.addEventListener('message', (e) => { const u = String(e.data?.url ?? ''); const t = /#(\w+)/.exec(u)?.[1]; if (t) go(t === 'home' ? 'home' : t); });
@@ -260,6 +268,7 @@
     es.onmessage = (m) => {
       let msg: { type: string; data: any };
       try { msg = JSON.parse(m.data); } catch { return; }
+      for (const fn of bridgeListeners.get(msg.type) ?? []) { try { fn(msg.data); } catch (err) { console.error(err); } }
       if (msg.type === 'chat') onChat(msg.data);
       else if (msg.type === 'confirm') onConfirm(msg.data);
       else if (msg.type === 'confirm-done') document.querySelector(`.confirm[data-id="${msg.data.id}"]`)?.classList.add('done');

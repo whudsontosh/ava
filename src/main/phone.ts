@@ -24,7 +24,8 @@ import { addDevice, deviceForToken, listDevices, notifyPhone, safeName, setPush,
 import { getSettings } from './settings';
 import { clientIp, Guard } from './guard';
 import { assetLinks } from './assetlinks';
-import { vaultDownload, vaultList, vaultPaired, vaultSearch, vaultStatus, vaultUpload } from './vault';
+import { notesProxy, vaultDownload, vaultList, vaultPaired, vaultPairCode, vaultSearch, vaultStatus, vaultUpload } from './vault';
+import { onNoteChange } from './notesTools';
 import { findWorkflow } from './workflows';
 import { ProjectChat } from './projectChat';
 import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
@@ -101,6 +102,36 @@ function phoneAgent(): Agent {
   return agent;
 }
 
+// ---- notes: Ava checks handwritten pages the tablet sends -------------------------------------------------------------
+const NOTE_RULES = [
+  "The user is in the Notes part of the Ava app on their tablet, writing by hand with a pen. Their notes are stored on their Pi. You get pictures of the note's pages; the numbers in each page's left margin are line numbers for your marks (they aren't part of the notes).",
+  "Work with the note_ tools and the note id you're given: note_mark beside lines (fix = a mistake, with the correct version; gap = something missing or unclear; note = a helpful comment), note_text (tidy = a clean typed version in Markdown with $…$ maths; transcript = plain text of one page), note_diagram (a labelled SVG diagram beside a line), note_quiz (practice questions with answers). Never pretend to change their handwriting.",
+  'Whenever you read a page, also save its transcript with note_text kind transcript (so their handwriting becomes searchable), unless a transcript of that page was saved already and the page has not changed.',
+  'Be a kind, precise tutor: correct real mistakes only (facts, formulas, working, key terms), not handwriting style. If a page is fine, say so. Your reply shows in a side panel: a few sentences, no long lists (the marks hold the details).',
+].join(' ');
+const NOTE_MODES: Record<string, string> = {
+  fix: 'Check this page for mistakes and mark each with note_mark kind fix, giving the correct version.',
+  gaps: 'Find what is missing, unclear or worth adding on this page; mark each with note_mark kind gap.',
+  tidy: 'Write a clean typed version of the whole note with note_text kind tidy (Markdown, headings and lists where they help, maths as $…$).',
+  quiz: 'Make a practice quiz (6 to 10 questions with short answers) from this note with note_quiz.',
+  diagram: 'Add one clear labelled diagram that would help this page with note_diagram, next to the line it belongs to.',
+};
+let notesAgent: Agent | null = null;
+let notesFor = '';
+function noteAgent(): Agent {
+  if (notesAgent) return notesAgent;
+  const base = toolContext();
+  notesAgent = new Agent((e) => send('chat', e), {
+    system: () => `${systemPromptText()}\n\n${NOTE_RULES}`,
+    builtinTools: () => (getSettings().webSearch ? ['WebSearch', 'WebFetch'] : []),
+    tools: avaTools((e) => send('chat', e), { ...base, confirm: askPhone, stopped: () => stopped || base.stopped(), status: (t: string | null) => { base.status(t); send('status', t); }, allowedApps: allowed }),
+    mcpServers: sdkServers,
+    allowMcp: makeAllowMcp(askPhone, allowed),
+  });
+  return notesAgent;
+}
+onNoteChange((id) => send('note', { id }));
+
 // A project chat on the phone (its own Agent; the Projects window has another, see projectChat.ts).
 let projectChat: ProjectChat | null = null;
 const projectAnswers = new Map<string, { text: string; name: string }>();
@@ -132,7 +163,7 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
 };
 // Only these folders are served (the phone app, its scripts, the fonts).
-const STATIC = [['/ui/', 'ui'], ['/dist/ui/', path.join('dist', 'ui')], ['/node_modules/@fontsource/', path.join('node_modules', '@fontsource')]] as const;
+const STATIC = [['/ui/', 'ui'], ['/dist/ui/', path.join('dist', 'ui')], ['/node_modules/@fontsource/', path.join('node_modules', '@fontsource')], ['/node_modules/katex/dist/', path.join('node_modules', 'katex', 'dist')]] as const;
 
 function headers(res: http.ServerResponse, type: string, extra: Record<string, string> = {}) {
   res.setHeader('Content-Type', type);
@@ -176,7 +207,7 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
   if (p === '/manifest.webmanifest') {
     headers(res, TYPES['.webmanifest']);
     res.end(JSON.stringify({
-      name: 'Ava', short_name: 'Ava', start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
+      name: 'Ava', short_name: 'Ava', start_url: '/', scope: '/', display: 'standalone', orientation: 'any',
       background_color: '#061113', theme_color: '#5fd3e0', description: 'Your desktop assistant, on your phone.',
       icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
     }));
@@ -193,7 +224,8 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
     if (!type) return false;
     try {
       const data = await fs.promises.readFile(full);
-      headers(res, type, p.endsWith('.html') ? { 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" } : {});
+      // connect-src https: lets the Notes tab reach your Pi's own address directly (with its own key).
+      headers(res, type, p.endsWith('.html') ? { 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self' https:; media-src 'self'; frame-ancestors 'none'" } : {});
       res.end(data);
       return true;
     } catch { return false; }
@@ -300,7 +332,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       answers.set(r.id, { q: text, text: '' });
       return json(res, 200, r);
     }
-    case 'POST /api/stop': stopped = true; agent?.stop(); projectChat?.stop(); return json(res, 200, { ok: true });
+    case 'POST /api/stop': stopped = true; agent?.stop(); projectChat?.stop(); notesAgent?.stop(); return json(res, 200, { ok: true });
     case 'GET /api/projects': return json(res, 200, { projects: listProjects().map((p) => { const s = projectSummary(p); return { id: s.id, name: s.name, threads: s.threads, updated: s.updated }; }) });
     case 'GET /api/project-chat': {
       const pid = url.searchParams.get('project') ?? '';
@@ -407,6 +439,45 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
         return json(res, 200, { item: r.item });
       } catch (e) { return json(res, 502, { error: (e as Error).message }); }
     }
+    // ---- notes ----
+    case 'POST /api/notes/direct': {
+      // The tablet pairs with the Pi itself, so it can save notes without this PC: get a one-time code and the
+      // Pi's public address (set with "sudo ava-vault public on" on the Pi).
+      if (!vaultPaired()) return json(res, 409, { error: 'Pair your Pi first: Ava → Settings → Storage.' });
+      try {
+        const r = await vaultPairCode();
+        if (!r.public_url) return json(res, 409, { error: 'Your Pi has no public address yet. On the Pi run: sudo ava-vault public on', piName: r.name });
+        return json(res, 200, { url: r.public_url, code: r.code, name: r.name });
+      } catch (e) { return json(res, 502, { error: (e as Error).message }); }
+    }
+    case 'GET /api/notes/via': case 'POST /api/notes/via': case 'PUT /api/notes/via': {
+      if (!vaultPaired()) return json(res, 409, { error: 'Notes are kept on your Pi: pair it in Ava → Settings → Storage.' });
+      const sub = url.searchParams.get('sub') ?? '';
+      const q = Object.fromEntries([...url.searchParams.entries()].filter(([k]) => k !== 'sub' && k !== 'token'));
+      try {
+        const b = m === 'GET' ? undefined : await body(req, 32_000_000);
+        const r = await notesProxy(m as 'GET', sub, q, b);
+        return json(res, r.status, r.body);
+      } catch (e) { return json(res, 502, { error: (e as Error).message }); }
+    }
+    case 'POST /api/notes/ask': {
+      const b = await body(req, 16_000_000);
+      const id = String(b.id ?? '');
+      if (!/^n[0-9a-z]{6,24}$/.test(id)) return json(res, 400, { error: 'Open a note first.' });
+      const mode = String(b.mode ?? 'chat');
+      const pages = (Array.isArray(b.pages) ? b.pages : []).slice(0, 6)
+        .filter((p: { data?: unknown }) => typeof p?.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(p.data as string) && (p.data as string).length < 4_000_000)
+        .map((p: { page: number; data: string }) => ({ data: p.data, note: `[Page ${Number(p.page) || 1} of note ${id}. Line numbers in the left margin are for your marks.]` }));
+      const text = [
+        `Note ${id}: "${String(b.title ?? '').slice(0, 120)}"${b.folder ? ` in ${String(b.folder).slice(0, 120)}` : ''}. The user is looking at page ${Number(b.page) || 1} of ${Number(b.pageCount) || pages.length || 1}.`,
+        NOTE_MODES[mode] ?? '',
+        String(b.text ?? '').slice(0, 8000),
+      ].filter(Boolean).join('\n');
+      stopped = false;
+      const a = noteAgent();
+      if (notesFor !== id) { a.clear(); notesFor = id; }
+      return json(res, 200, await a.send(text, pages));
+    }
     case 'GET /api/push-key': return json(res, 200, { key: (await vapidKeys()).publicKey });
     case 'POST /api/push': { const b = await body(req); setPush(dev.id, b.subscription ?? null); return json(res, 200, { ok: true }); }
     case 'POST /api/push-test': await notifyPhone('Ava', 'Notifications work. You will hear from me here.', { tag: 'test' }); return json(res, 200, { ok: true });
@@ -446,6 +517,7 @@ export function stopPhoneServer() {
   connChanged();
   agent?.clear(); agent = null;
   projectChat?.release(); projectChat = null;
+  notesAgent?.clear(); notesAgent = null; notesFor = '';
 }
 
 /** Phones that are connected right now (the app is open). */

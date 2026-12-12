@@ -32,7 +32,7 @@ import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_CONFIG = "/var/lib/ava-vault/config.json"
 TRASH = ".ava-trash"
 TRASH_DAYS = 30
@@ -45,6 +45,9 @@ TEXT_EXT = {
 IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 READ_CHARS = 40_000
 MAX_JSON = 1_000_000
+MAX_NOTE = 30_000_000
+NOTES = "Notes"
+NOTE_EXT = ".avanote"
 
 
 def now_iso():
@@ -371,6 +374,186 @@ def purge_trash(root):
 
 # ---- the HTTP service --------------------------------------------------------------------------------------------
 
+# ---- notes -------------------------------------------------------------------------------------------------------------
+# A note is one JSON file, Notes/<folder>/<title> [<id>].avanote, plus a .md next to it (title, tags and the text of
+# the pages, so search finds handwriting once Ava has read it) and page previews (<title> [<id>] p1.jpg…).
+# Your ink ("pages") and Ava's marks ("ava") are kept apart: the tablet saves the first, Ava's tools the second, so
+# neither overwrites the other. urev/arev count changes to each.
+
+class Notes:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = threading.RLock()
+        self.cache = {}  # path -> (mtime, summary)
+
+    def root(self):
+        return os.path.realpath(self.cfg.load()["root"])
+
+    def files(self):
+        base = os.path.join(self.root(), NOTES)
+        out = []
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d != TRASH]
+            for n in filenames:
+                if n.endswith(NOTE_EXT):
+                    out.append(os.path.join(dirpath, n))
+        return out
+
+    def summary(self, full):
+        st = os.stat(full)
+        hit = self.cache.get(full)
+        if hit and hit[0] == st.st_mtime:
+            return hit[1]
+        with open(full, encoding="utf-8") as f:
+            n = json.load(f)
+        sm = {"id": n.get("id"), "title": n.get("title", ""), "folder": n.get("folder", ""), "tags": n.get("tags", []),
+              "updated": n.get("updated"), "urev": n.get("urev", 0), "arev": n.get("arev", 0), "pages": len(n.get("pages", [])),
+              "marks": sum(1 for m in n.get("ava", {}).get("marks", []) if not m.get("done")),
+              "path": os.path.relpath(full, self.root()).replace(os.sep, "/")}
+        self.cache[full] = (st.st_mtime, sm)
+        return sm
+
+    def index(self):
+        with self.lock:
+            notes = []
+            for f in self.files():
+                try:
+                    notes.append(self.summary(f))
+                except Exception:
+                    continue
+            folders = sorted({n["folder"] for n in notes if n["folder"]})
+            base = os.path.join(self.root(), NOTES)
+            for dirpath, dirnames, _ in os.walk(base):  # empty folders count too
+                dirnames[:] = [d for d in dirnames if d != TRASH]
+                rel = os.path.relpath(dirpath, base).replace(os.sep, "/")
+                if rel != "." and rel not in folders:
+                    folders.append(rel)
+            notes.sort(key=lambda n: n.get("updated") or "", reverse=True)
+            return {"notes": notes, "folders": sorted(folders)}
+
+    def find(self, nid):
+        if not re.fullmatch(r"n[0-9a-z]{6,24}", str(nid or "")):
+            raise PathError("That isn't a note id.")
+        for f in self.files():
+            if f.endswith(f"[{nid}]{NOTE_EXT}"):
+                return f
+        return None
+
+    def load(self, nid):
+        f = self.find(nid)
+        if not f:
+            raise PathError("That note doesn't exist (it may have been deleted).")
+        with open(f, encoding="utf-8") as fh:
+            return f, json.load(fh)
+
+    def target(self, n):
+        folder = clean_rel(n.get("folder", ""))
+        title = safe_name(n.get("title") or "Untitled")[:80]
+        rel = f"{NOTES}/{folder}/{title} [{n['id']}]{NOTE_EXT}" if folder else f"{NOTES}/{title} [{n['id']}]{NOTE_EXT}"
+        full, _ = resolve(self.root(), rel, must_exist=False)
+        return full
+
+    def write(self, old, n):
+        full = self.target(n)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        tmp = full + ".ava-upload"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(n, fh, separators=(",", ":"))
+        os.replace(tmp, full)
+        if old and os.path.realpath(old) != os.path.realpath(full):  # renamed or moved: take the extras along
+            base_old, base_new = old[: -len(NOTE_EXT)], full[: -len(NOTE_EXT)]
+            for ext in [".md"] + [f" p{i}.jpg" for i in range(1, 200)]:
+                if os.path.exists(base_old + ext):
+                    os.replace(base_old + ext, base_new + ext)
+            os.remove(old)
+        self.write_md(full, n)
+        return full
+
+    def write_md(self, full, n):
+        lines = [f"# {n.get('title') or 'Untitled'}", ""]
+        if n.get("tags"):
+            lines += ["Tags: " + ", ".join("#" + t for t in n["tags"]), ""]
+        ava = n.get("ava", {})
+        for t in sorted(ava.get("texts", []), key=lambda t: (t.get("page") or 0, t.get("kind") != "tidy")):
+            head = {"tidy": "Typed version", "transcript": "Handwriting"}.get(t.get("kind"), "Text")
+            lines += [f"## {head}" + (f" (page {t['page']})" if t.get("page") else ""), "", t.get("markdown", ""), ""]
+        for m in ava.get("marks", []):
+            if not m.get("done"):
+                lines.append(f"- [{m.get('kind')}] page {m.get('page')}, lines {m.get('from')}-{m.get('to')}: {m.get('text')}")
+        for q in ava.get("quizzes", []):
+            lines += ["", "## Quiz", ""] + [f"{i + 1}. {it.get('q')}\n   Answer: {it.get('a')}" for i, it in enumerate(q.get("items", []))]
+        with open(full[: -len(NOTE_EXT)] + ".md", "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    def put(self, body):
+        """The tablet saves your ink and the note's details. base_urev: the version it started from; if the note
+        changed elsewhere since, it's refused (409) unless force is set."""
+        with self.lock:
+            nid = str(body.get("id") or "")
+            if not re.fullmatch(r"n[0-9a-z]{6,24}", nid):
+                raise PathError("That isn't a note id.")
+            old = self.find(nid)
+            cur = {}
+            if old:
+                with open(old, encoding="utf-8") as fh:
+                    cur = json.load(fh)
+                if not body.get("force") and int(body.get("base_urev", -1)) != int(cur.get("urev", 0)):
+                    return 409, {"error": "This note was changed on another device.", "note": cur}
+            n = dict(cur)
+            for k in ("title", "folder", "tags", "paper", "dark", "pages"):
+                if k in body:
+                    n[k] = body[k]
+            n["id"] = nid
+            n["title"] = str(n.get("title") or "Untitled")[:120]
+            n["folder"] = clean_rel(n.get("folder", ""))
+            n["tags"] = [str(t)[:40] for t in (n.get("tags") or [])][:30]
+            n.setdefault("created", now_iso())
+            n["updated"] = now_iso()
+            n["urev"] = int(cur.get("urev", 0)) + 1
+            n.setdefault("arev", 0)
+            n.setdefault("ava", {"marks": [], "diagrams": [], "texts": [], "quizzes": []})
+            n["v"] = 1
+            self.write(old, n)
+            return 200, {"ok": True, "urev": n["urev"], "arev": n["arev"], "updated": n["updated"]}
+
+    def ava(self, body):
+        """Ava adds marks, diagrams, typed text or quizzes, or the user ticks a mark off (done) or removes one."""
+        with self.lock:
+            full, n = self.load(body.get("id"))
+            a = n.setdefault("ava", {})
+            for k in ("marks", "diagrams", "texts", "quizzes"):
+                a.setdefault(k, [])
+            add = body.get("add") or {}
+            for k in ("marks", "diagrams", "texts", "quizzes"):
+                for item in add.get(k, [])[:60]:
+                    item = dict(item)
+                    item.setdefault("id", "a" + secrets.token_hex(4))
+                    item["at"] = now_iso()
+                    if k == "texts" and item.get("kind") == "transcript":  # one transcript per page
+                        a["texts"] = [t for t in a["texts"] if not (t.get("kind") == "transcript" and t.get("page") == item.get("page"))]
+                    a[k].append(item)
+            done = set(body.get("done") or [])
+            for m in a["marks"]:
+                if m.get("id") in done:
+                    m["done"] = True
+            gone = set(body.get("remove") or [])
+            for k in ("marks", "diagrams", "texts", "quizzes"):
+                a[k] = [x for x in a[k] if x.get("id") not in gone][-200:]
+            n["arev"] = int(n.get("arev", 0)) + 1
+            self.write(full, n)
+            return {"ok": True, "arev": n["arev"], "ava": a}
+
+    def delete(self, nid):
+        with self.lock:
+            f = self.find(nid)
+            if not f:
+                raise PathError("That note doesn't exist.")
+            rel = os.path.relpath(f, self.root()).replace(os.sep, "/")
+            base = f[: -len(NOTE_EXT)]
+            extras = [os.path.relpath(base + e, self.root()).replace(os.sep, "/") for e in [".md"] + [f" p{i}.jpg" for i in range(1, 200)] if os.path.exists(base + e)]
+            return [to_trash(self.cfg.load()["root"], r) for r in [rel] + extras]
+
+
 class Guard:
     """Too many wrong keys or pairing codes from one address: that address waits 15 minutes."""
 
@@ -403,6 +586,7 @@ class Handler(BaseHTTPRequestHandler):
     cfg: Config = None
     index: Index = None
     guard: Guard = None
+    notes: Notes = None
 
     def log_message(self, fmt, *args):  # quieter: only errors go to the journal
         pass
@@ -417,14 +601,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json(self):
+    def read_json(self, limit=MAX_JSON):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_JSON:
+        if n > limit:
             raise PathError("Request too large.")
         try:
             return json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             raise PathError("Bad request.")
+
+    def drain(self):
+        """Read and drop a request body nobody wanted (see pair_code)."""
+        n = int(self.headers.get("Content-Length") or 0)
+        while n > 0:
+            chunk = self.rfile.read(min(n, 1 << 16))
+            if not chunk:
+                break
+            n -= len(chunk)
 
     def device(self):
         auth = self.headers.get("Authorization", "")
@@ -440,11 +633,41 @@ class Handler(BaseHTTPRequestHandler):
                 return d
         return None
 
+    def end_headers(self):
+        # The Android app (a web page from your PC's address) calls the Pi directly: allow it. Keys travel in the
+        # Authorization header (never cookies), so any page without a key gets nothing.
+        origin = self.headers.get("Origin")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Content-Disposition")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
+        self.send_header("Access-Control-Max-Age", "86400")
+        # Chrome asks before a page reaches a device on a private network (a Pi at home): yes.
+        if self.headers.get("Access-Control-Request-Private-Network"):
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def client_ip(self):
+        ip = self.client_address[0]
+        # Through Tailscale Funnel every request comes from this machine: use the address Tailscale passes on.
+        if ip in ("127.0.0.1", "::1"):
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if fwd:
+                return fwd
+        return ip
+
     def route(self, method):
         url = urllib.parse.urlsplit(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         p = url.path.rstrip("/") or "/"
-        ip = self.client_address[0]
+        ip = self.client_ip()
         try:
             if p == "/info" and method == "GET":
                 return self.send_json(200, self.info(public=True))
@@ -455,6 +678,8 @@ class Handler(BaseHTTPRequestHandler):
             dev = self.device()
             if not dev:
                 self.guard.fail(ip)
+                if int(self.headers.get("Content-Length") or 0) <= MAX_JSON:
+                    self.drain()
                 return self.send_json(401, {"error": "Not paired with this Pi."})
             self.guard.ok(ip)
             handler = {
@@ -469,8 +694,17 @@ class Handler(BaseHTTPRequestHandler):
                 ("POST", "/trash"): self.trash,
                 ("POST", "/restore"): self.restore,
                 ("POST", "/write"): self.write_text,
+                ("POST", "/pair-code"): self.pair_code,
+                ("GET", "/notes"): lambda: self.send_json(200, self.notes.index()),
+                ("GET", "/notes/get"): lambda: self.send_json(200, self.notes.load(q.get("id"))[1]),
+                ("PUT", "/notes/put"): self.note_put,
+                ("POST", "/notes/ava"): lambda: self.send_json(200, self.notes.ava(self.read_json())),
+                ("POST", "/notes/delete"): lambda: self.send_json(200, {"ok": True, "trash": self.notes.delete(self.read_json().get("id")), "days": TRASH_DAYS}),
+                ("PUT", "/notes/preview"): lambda: self.note_preview(q),
+                ("POST", "/notes/folder"): self.note_folder,
             }.get((method, p))
             if not handler:
+                self.drain()
                 return self.send_json(404, {"error": "Unknown request."})
             return handler()
         except PathError as e:
@@ -505,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
             root = data["root"]
             du = shutil.disk_usage(root)
             out.update({"root": root, "free": du.free, "total": du.total, "used": du.used, "indexed": len(self.index.items),
-                        "pdf": bool(shutil.which("pdftotext")),
+                        "pdf": bool(shutil.which("pdftotext")), "public_url": data.get("public_url") or None,
                         "devices": [{"id": d["id"], "name": d["name"], "created": d.get("created")} for d in data["devices"]]})
         return out
 
@@ -666,6 +900,47 @@ class Handler(BaseHTTPRequestHandler):
         self.index.dirty.set()
         return self.send_json(200, {"ok": True, "item": entry(os.path.realpath(self.root()), dest)})
 
+    def pair_code(self):
+        """A paired device (Ava on the PC) asks for a one-time code to pair another one (the tablet)."""
+        self.read_json()  # read the (empty) body: closing with unread data makes the connection reset
+        code = new_pair_code(self.cfg, minutes=10)
+        data = self.cfg.load()
+        return self.send_json(200, {"code": code, "public_url": data.get("public_url") or None, "name": data["name"]})
+
+    def note_put(self):
+        code, out = self.notes.put(self.read_json(MAX_NOTE))
+        self.index.dirty.set()
+        return self.send_json(code, out)
+
+    def note_preview(self, q):
+        """A page picture (JPEG) next to the note, for browsing on the PC and for Ava."""
+        f = self.notes.find(q.get("id"))
+        if not f:
+            raise PathError("That note doesn't exist.")
+        page = int(q.get("page", 1))
+        if not 1 <= page <= 199:
+            raise PathError("Bad page number.")
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 5_000_000:
+            raise PathError("Pictures up to 5 MB.")
+        data = self.rfile.read(n)
+        if not data.startswith(b"\xff\xd8"):
+            raise PathError("Page pictures must be JPEGs.")
+        dest = f[: -len(NOTE_EXT)] + f" p{page}.jpg"
+        with open(dest + ".ava-upload", "wb") as fh:
+            fh.write(data)
+        os.replace(dest + ".ava-upload", dest)
+        return self.send_json(200, {"ok": True})
+
+    def note_folder(self):
+        b = self.read_json()
+        rel = clean_rel(b.get("folder", ""))
+        if not rel:
+            raise PathError("Name the folder.")
+        full, _ = resolve(self.root(), f"{NOTES}/{rel}", must_exist=False)
+        os.makedirs(full, exist_ok=True)
+        return self.send_json(200, {"ok": True, "folder": rel})
+
     def mkdir(self):
         b = self.read_json()
         full, rel = resolve(self.root(), b.get("path", ""), must_exist=False)
@@ -736,6 +1011,12 @@ class TLSServer(ThreadingHTTPServer):
     daemon_threads = True
     ctx: ssl.SSLContext = None
 
+    def handle_error(self, request, client_address):
+        # A client hanging up mid-request is normal (phones sleep, Wi-Fi drops): don't fill the log with it.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ssl.SSLError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
     def finish_request(self, request, client_address):
         request.settimeout(20)
         try:
@@ -772,7 +1053,7 @@ def serve(cfg):
     if not os.path.isdir(root):
         sys.exit(f"The storage folder {root} doesn't exist (is the drive plugged in and mounted?).")
     cert, key = ensure_cert(cfg)
-    Handler.cfg, Handler.index, Handler.guard = cfg, Index(cfg), Guard()
+    Handler.cfg, Handler.index, Handler.guard, Handler.notes = cfg, Index(cfg), Guard(), Notes(cfg)
     Handler.index.start()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -809,7 +1090,7 @@ def tailscale_ip():
 
 def main():
     ap = argparse.ArgumentParser(description="Ava Vault: file storage for Ava")
-    ap.add_argument("command", choices=["serve", "pair", "status", "unpair"])
+    ap.add_argument("command", choices=["serve", "pair", "status", "unpair", "set-public"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--config", default=os.environ.get("AVA_VAULT_CONFIG", DEFAULT_CONFIG))
     a = ap.parse_args()
@@ -827,6 +1108,11 @@ def main():
             print(f"  That's the Pi's Tailscale address: it works wherever the Pi and your PC are connected.\n  (On the same home network, {lan_ip()}:{data['port']} works too.)\n")
         print("  The code works once, for 30 minutes.\n")
         return None
+    if a.command == "set-public":  # run by "ava-vault public on|off" after it changes Tailscale Funnel
+        data = cfg.load()
+        data["public_url"] = a.name or None
+        cfg.save(data)
+        return None
     if a.command == "unpair":
         data = cfg.load()
         n = len(data["devices"])
@@ -839,6 +1125,7 @@ def main():
     print(f"Ava Vault {VERSION}\n  Storage: {data['root']}" + (f" ({du.free / 1e9:.1f} GB free of {du.total / 1e9:.1f} GB)" if du else " (missing!)"))
     ts = tailscale_ip()
     print(f"  Address: {lan_ip()}:{data['port']}" + (f"  ·  Tailscale: {ts}:{data['port']}" if ts else ""))
+    print(f"  Public:  {data.get('public_url') or 'off (sudo ava-vault public on lets your tablet reach it directly)'}")
     print("  Paired:  " + (", ".join(f"{d['name']} ({d['id']})" for d in data["devices"]) or "nothing yet (run: sudo ava-vault pair)"))
     return None
 
