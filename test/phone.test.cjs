@@ -56,4 +56,27 @@ assert.equal(pp.safeName(up, 'CON.txt'), '_CON.txt', 'reserved Windows names');
 assert.equal(pp.safeName(up, 'trailing. . '), 'trailing');
 assert.equal(pp.safeName(up, ''), 'file');
 
-console.log('phone: ok');
+// Notifications the Android app collects itself (no Web Push): kept in a list, and announced to the event stream.
+(async () => {
+  const st = require('../dist/main/settings.js');
+  st.updateSettings({ phoneOn: true, phoneNotify: true });
+  const heard = [];
+  pp.onNotice((n) => heard.push(n));
+  const before = pp.noticesSince(0).seq;
+  await pp.notifyPhone('Reminder', 'Submit the lab report', { tag: 'rem', url: '/#home' });
+  await pp.notifyPhone('Ava', 'x'.repeat(500));
+  const all = pp.noticesSince(before);
+  assert.equal(all.items.length, 2);
+  assert.equal(all.items[0].title, 'Reminder');
+  assert.equal(all.items[0].tag, 'rem');
+  assert.equal(all.items[1].body.length, 300, 'bodies are cut to 300');
+  assert.equal(heard.length, 2, 'the event stream hears each one');
+  assert.equal(pp.noticesSince(all.items[0].seq).items.length, 1, 'only newer ones');
+  assert.equal(pp.noticesSince(all.seq).items.length, 0);
+  for (let i = 0; i < 60; i++) await pp.notifyPhone('n', String(i));
+  assert.equal(pp.noticesSince(0).items.length, 50, 'at most 50 kept');
+  st.updateSettings({ phoneNotify: false });
+  await pp.notifyPhone('quiet', 'not sent');
+  assert.ok(!pp.noticesSince(0).items.some((n) => n.title === 'quiet'), 'nothing when notifications are off');
+  console.log('phone: ok');
+})().catch((e) => { console.error(e); process.exit(1); });
