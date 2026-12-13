@@ -54,6 +54,37 @@
           <button class="qbtn" id="open-home" title="Weather, your week, inbox, notes and every tool in one place"><b>◈</b>HOME</button>
         </div>
 
+        <section class="block study" id="study-block">
+          <h2>STUDY MODE</h2>
+          <div id="study-off">
+            <p class="dim small">Shuts out the apps and sites you block, on this PC and in the Ava app on your phone and tablet. Ending early takes <b id="study-delay-label">5 minutes</b>.</p>
+            <span class="row"><button class="btn primary" data-study="25">25 MIN</button><button class="btn primary" data-study="50">50 MIN</button><button class="btn primary" data-study="90">90 MIN</button><button class="btn primary" data-study="120">2 H</button></span>
+            <label class="tog"><span>Pomodoro breaks <small id="study-pom-label">(50 min study, 10 min break)</small></span><input type="checkbox" id="study-pom" /><i></i></label>
+          </div>
+          <div id="study-on" hidden>
+            <p class="study-big"><b id="study-left"></b> <span class="dim" id="study-phase"></span></p>
+            <span class="row"><button class="btn" id="study-more">+30 MIN</button><button class="btn danger" id="study-stop">END EARLY</button><button class="btn" id="study-cancel" hidden>KEEP STUDYING</button></span>
+          </div>
+          <div class="study-stats" id="study-week" aria-label="Minutes studied this week"></div>
+          <p class="state" id="study-state"></p>
+          <details class="study-setup">
+            <summary>BLOCKLIST, SCHEDULE AND BREAKS</summary>
+            <label class="field">Blocked sites <small>(one per line; subdomains too)</small><textarea id="study-sites" rows="5" spellcheck="false"></textarea></label>
+            <label class="field">Blocked programs on this PC <small>(e.g. steam.exe, one per line)</small><textarea id="study-apps" rows="3" spellcheck="false"></textarea></label>
+            <span class="row"><select id="study-running"><option value="">Add a running program…</option></select></span>
+            <p class="dim small" id="study-android"></p>
+            <div class="study-grid">
+              <label>Study <input type="number" id="study-work" min="10" max="120" /> min</label>
+              <label>Break <input type="number" id="study-brk" min="3" max="30" /> min</label>
+              <label>End-early delay <input type="number" id="study-delay" min="0" max="60" /> min</label>
+            </div>
+            <label class="tog"><span>Mute notifications on the phone and tablet</span><input type="checkbox" id="study-mute" /><i></i></label>
+            <h3>SCHEDULE</h3>
+            <ul class="list" id="study-sched"></ul>
+            <span class="row"><button class="btn" id="study-sched-add">+ ADD A TIME</button><button class="btn primary" id="study-save">SAVE</button></span>
+          </details>
+        </section>
+
         <section class="block">
           <h2>WORKFLOWS</h2>
           <ul class="list wf" id="wf"></ul>

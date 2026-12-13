@@ -37,6 +37,7 @@ import { listDevices, notifyPhone, onDevicesChange, openShareFolder, removeDevic
 import { tailscaleFunnel, tailscaleFunnelOff, tailscaleState, tailscaleServe, type TailscaleState } from './tailscale';
 import { applyWake, setWakeHandlers, stopWake, wakeAvailable, wakeStateText } from './wake';
 import { lastGemini, startTalk, stopTalk } from './talk';
+import { cancelStop, liftPcLockSync, onStudyChange, requestStop, runningApps, setStudySettings, startStudy, startStudyClock, studyState } from './study';
 import { clearGeminiKey, geminiKey, geminiKeyStatus, saveGeminiKey, testGemini } from './gemini';
 
 const DEV = process.argv.includes('--dev');
@@ -124,7 +125,9 @@ function start() {
   // "Hey Ava": a conversation starts when the listener hears it.
   setWakeHandlers((e) => void startTalk(e), () => { rebuildTrayMenu(); toPanel('voice:changed'); });
   applyWake();
-  app.on('before-quit', () => { stopTalk(); stopWake(); });
+  app.on('before-quit', () => { stopTalk(); stopWake(); liftPcLockSync(); });
+  startStudyClock();
+  onStudyChange(() => toPanel('study:changed'));
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
   if (!getSettings().welcomed) {
@@ -395,6 +398,12 @@ function restartAgent() {
 }
 
 function wireIpc() {
+  ipcMain.handle('study:state', () => studyState());
+  ipcMain.handle('study:start', (_e, minutes: unknown, pomodoro: unknown) => startStudy({ minutes: Number(minutes) || 50, pomodoro: typeof pomodoro === 'boolean' ? pomodoro : undefined, source: 'button' }));
+  ipcMain.handle('study:stop', () => requestStop());
+  ipcMain.handle('study:cancelStop', () => cancelStop());
+  ipcMain.handle('study:settings', (_e, p: unknown) => { const r = setStudySettings((p ?? {}) as never); return { ...r.state, error: r.error }; });
+  ipcMain.handle('study:apps', () => runningApps());
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), model: currentModel(), tapAvailable: win32Available() }));
   ipcMain.handle('auth:status', () => authStatus());
   ipcMain.handle('auth:signin', async () => {

@@ -452,6 +452,94 @@
   }
   const loadPhone = async () => showPhone(await g.phone());
 
+  // ---- Study mode ----
+  type SV = import('../shared/api').StudyView;
+  let study: SV | null = null;
+  let sched: SV['settings']['schedule'] = [];
+  const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const mins = (ms: number) => { const m = Math.max(0, Math.ceil(ms / 60_000)); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+  const at = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  function drawSched() {
+    $('study-sched').replaceChildren(...sched.map((x, i) => {
+      const li = document.createElement('li');
+      const days = document.createElement('span'); days.className = 'days';
+      DAYS.forEach((d, n) => {
+        const b = document.createElement('button'); b.textContent = d; b.className = x.days.includes(n) ? 'on' : '';
+        b.addEventListener('click', () => { x.days = x.days.includes(n) ? x.days.filter((y) => y !== n) : [...x.days, n].sort(); drawSched(); });
+        days.append(b);
+      });
+      const mk = (v: string, set: (s: string) => void) => { const inp = document.createElement('input'); inp.type = 'time'; inp.value = v; inp.addEventListener('change', () => set(inp.value)); return inp; };
+      const x2 = document.createElement('button'); x2.textContent = '✕'; x2.title = 'Remove'; x2.addEventListener('click', () => { sched.splice(i, 1); drawSched(); });
+      li.append(days, mk(x.start, (v) => { x.start = v; }), document.createTextNode('to'), mk(x.end, (v) => { x.end = v; }), x2);
+      return li;
+    }));
+    if (!sched.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No times yet: study mode starts by itself at the times you add.'; $('study-sched').append(li); }
+  }
+  function showStudy(s: SV & { error?: string }, fillForm = false) {
+    study = s;
+    const st = s.settings;
+    $('study-off').hidden = s.active; $('study-on').hidden = !s.active;
+    $('study-delay-label').textContent = st.delayMin ? `${st.delayMin} minute${st.delayMin === 1 ? '' : 's'}` : 'no wait';
+    $('study-pom-label').textContent = `(${st.pomodoro.work} min study, ${st.pomodoro.brk} min break)`;
+    $<HTMLInputElement>('study-pom').checked = st.pomodoro.on;
+    if (s.session) {
+      const end = Math.min(s.session.end, s.session.endAt ?? Infinity);
+      $('study-left').textContent = mins(end - Date.now());
+      $('study-phase').textContent = s.session.endAt ? `UNLOCKS AT ${at(s.session.endAt)}` : s.phase === 'break' ? `BREAK · BACK AT ${at(s.phaseEnds!)}` : s.session.pomodoro ? `STUDYING · BREAK AT ${at(s.phaseEnds!)}` : `LEFT · UNTIL ${at(end)}`;
+      $('study-stop').hidden = !!s.session.endAt; $('study-cancel').hidden = !s.session.endAt;
+    }
+    const max = Math.max(60, ...s.stats.week.map((d) => d.minutes));
+    $('study-week').replaceChildren(...s.stats.week.map((d) => {
+      const c = document.createElement('div'); c.title = `${d.day}: ${d.minutes} min studied, ${d.attempts} blocked tries`;
+      const bar = document.createElement('i'); bar.style.height = `${Math.round((d.minutes / max) * 100)}%`;
+      const l = document.createElement('span'); l.textContent = DAYS[new Date(`${d.day}T12:00`).getDay()];
+      c.append(bar, l); return c;
+    }));
+    const st2 = $('study-state');
+    st2.className = s.error ? 'state' : 'state ok';
+    st2.textContent = (s.error ?? `TODAY ${s.stats.today.minutes} MIN · ${s.stats.today.attempts} BLOCKED TRIES · WEEK ${s.stats.week.reduce((a, d) => a + d.minutes, 0)} MIN${s.nextScheduled && !s.active ? ` · NEXT ${new Date(s.nextScheduled).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).toUpperCase()}` : ''}`).toUpperCase();
+    if (fillForm) {
+      $<HTMLTextAreaElement>('study-sites').value = st.sites.join('\n');
+      $<HTMLTextAreaElement>('study-apps').value = st.apps.join('\n');
+      $<HTMLInputElement>('study-work').value = String(st.pomodoro.work);
+      $<HTMLInputElement>('study-brk').value = String(st.pomodoro.brk);
+      $<HTMLInputElement>('study-delay').value = String(st.delayMin);
+      $<HTMLInputElement>('study-mute').checked = st.mute;
+      $('study-android').textContent = st.android.length ? `Blocked on the phone and tablet: ${st.android.map((a) => a.label).join(', ')} (change them in the Ava app's Study tab).` : 'Phone and tablet apps are picked in the Ava app\'s Study tab.';
+      sched = st.schedule.map((x) => ({ ...x, days: [...x.days] }));
+      drawSched();
+    }
+  }
+  const loadStudy = async (fill = false) => showStudy(await g.study(), fill);
+  document.querySelectorAll<HTMLButtonElement>('[data-study]').forEach((b) => b.addEventListener('click', async () => showStudy(await g.studyStart(Number(b.dataset.study), $<HTMLInputElement>('study-pom').checked))));
+  $('study-more').addEventListener('click', async () => { if (study?.session) showStudy(await g.studyStart(Math.ceil((Math.min(study.session.end, study.session.endAt ?? Infinity) - Date.now()) / 60_000) + 30)); });
+  $('study-stop').addEventListener('click', async () => showStudy(await g.studyStop()));
+  $('study-cancel').addEventListener('click', async () => showStudy(await g.studyCancelStop()));
+  $('study-pom').addEventListener('change', async () => showStudy(await g.studySettings({ pomodoro: { ...study!.settings.pomodoro, on: $<HTMLInputElement>('study-pom').checked } })));
+  $('study-sched-add').addEventListener('click', () => { sched.push({ id: Math.random().toString(36).slice(2, 10), days: [1, 2, 3, 4], start: '19:00', end: '21:00', on: true }); drawSched(); });
+  $('study-running').addEventListener('focus', async () => {
+    const sel = $<HTMLSelectElement>('study-running');
+    if (sel.options.length > 1) return;
+    for (const a of await g.studyApps()) { const o = document.createElement('option'); o.value = a; o.textContent = a; sel.append(o); }
+  });
+  $('study-running').addEventListener('change', () => {
+    const sel = $<HTMLSelectElement>('study-running'); const ta = $<HTMLTextAreaElement>('study-apps');
+    if (sel.value && !ta.value.split('\n').includes(sel.value)) ta.value = (ta.value.trim() ? `${ta.value.trim()}\n` : '') + sel.value;
+    sel.value = '';
+  });
+  $('study-save').addEventListener('click', async () => {
+    const lines = (id: string) => $<HTMLTextAreaElement>(id).value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+    const r = await g.studySettings({
+      sites: lines('study-sites'), apps: lines('study-apps'), delayMin: Number($<HTMLInputElement>('study-delay').value),
+      pomodoro: { on: $<HTMLInputElement>('study-pom').checked, work: Number($<HTMLInputElement>('study-work').value), brk: Number($<HTMLInputElement>('study-brk').value) },
+      mute: $<HTMLInputElement>('study-mute').checked, schedule: sched,
+    });
+    showStudy(r, true);
+    if (!r.error) { $('study-state').textContent = 'SAVED'; }
+  });
+  g.onStudy(() => void loadStudy());
+  setInterval(() => { if (study?.active) showStudy(study); }, 20_000);
+
   // ---- Storage (Pi) ----
   type VS = import('../shared/api').VaultState;
   const gb = (n?: number) => (n === undefined ? '' : n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : `${(n / 1e9).toFixed(1)} GB`);
@@ -555,7 +643,7 @@
     showUpdate(u);
     showMcp(await g.mcpList());
     showCals(await g.calendars());
-    await Promise.all([loadAuth(), loadMemory(), loadPhone(), loadVault()]);
+    await Promise.all([loadAuth(), loadMemory(), loadPhone(), loadVault(), loadStudy(true)]);
   }
   g.onShown(() => {
     const shell = $('shell');

@@ -27,6 +27,7 @@ import { assetLinks } from './assetlinks';
 import { notesProxy, vaultDownload, vaultList, vaultPaired, vaultPairCode, vaultSearch, vaultStatus, vaultUpload } from './vault';
 import { onNoteChange } from './notesTools';
 import { findWorkflow } from './workflows';
+import { cancelStop, noteAttempt, onStudyChange, requestStop, setStudySettings, startStudy, studyState } from './study';
 import { ProjectChat } from './projectChat';
 import { createThread, getProject, getThread, latestThread, listProjects, projectSummary, threadMessages } from './projects';
 
@@ -132,6 +133,7 @@ function noteAgent(): Agent {
 }
 onNoteChange((id) => send('note', { id }));
 onNotice((n) => send('notify', n));
+onStudyChange((s) => send('study', s));
 
 // A project chat on the phone (its own Agent; the Projects window has another, see projectChat.ts).
 let projectChat: ProjectChat | null = null;
@@ -479,6 +481,13 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       if (notesFor !== id) { a.clear(); notesFor = id; }
       return json(res, 200, await a.send(text, pages));
     }
+    // Study mode: this PC holds the session; phones and tablets enforce it themselves.
+    case 'GET /api/study': return json(res, 200, studyState());
+    case 'POST /api/study/start': { const b = await body(req); return json(res, 200, startStudy({ minutes: Number(b.minutes) || 50, pomodoro: typeof b.pomodoro === 'boolean' ? b.pomodoro : undefined, source: 'button' })); }
+    case 'POST /api/study/stop': return json(res, 200, requestStop());
+    case 'POST /api/study/cancel-stop': return json(res, 200, cancelStop());
+    case 'POST /api/study/settings': { const b = await body(req); const r = setStudySettings(b ?? {}); return json(res, 200, { ...r.state, error: r.error }); }
+    case 'POST /api/study/attempt': { const b = await body(req); noteAttempt(String(b.what ?? ''), dev.name); return json(res, 200, { ok: true }); }
     case 'GET /api/notifications': return json(res, 200, noticesSince(Number(url.searchParams.get('since')) || 0));
     case 'GET /api/push-key': return json(res, 200, { key: (await vapidKeys()).publicKey });
     case 'POST /api/push': { const b = await body(req); setPush(dev.id, b.subscription ?? null); return json(res, 200, { ok: true }); }

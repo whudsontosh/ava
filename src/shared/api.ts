@@ -169,6 +169,15 @@ export interface GhostApi {
   phoneTunnelForget(): Promise<PhoneState>;
   /** Check the public address leads back to this Ava. */
   phoneCheck(): Promise<PhoneState>;
+  /** Study mode. */
+  study(): Promise<StudyView>;
+  studyStart(minutes: number, pomodoro?: boolean): Promise<StudyView>;
+  studyStop(): Promise<StudyView>;
+  studyCancelStop(): Promise<StudyView>;
+  studySettings(p: Partial<StudyView['settings']>): Promise<StudyView & { error?: string }>;
+  /** Running Windows programs, to add to the blocklist. */
+  studyApps(): Promise<string[]>;
+  onStudy(cb: () => void): void;
   /** Pi storage (Ava Vault). */
   vault(fresh?: boolean): Promise<VaultState>;
   vaultPair(address: string, code: string): Promise<VaultState & { error?: string }>;
@@ -435,4 +444,23 @@ export interface OverlayApi {
   saveNote(text: string): Promise<string>;
   /** The schedule for other days (◂ TODAY ▸ on a schedule card). */
   schedule(from: string, to: string): Promise<import('./visuals').ScheduleData>;
+}
+
+/** Study mode, as the panel sees it (src/main/study.ts studyState). */
+export interface StudyView {
+  now: number;
+  active: boolean;
+  locked: boolean;
+  phase: 'study' | 'break' | null;
+  phaseEnds: number | null;
+  session: { id: string; start: number; end: number; source: string; pomodoro: { work: number; brk: number } | null; endAt?: number } | null;
+  settings: {
+    sites: string[]; apps: string[]; android: { pkg: string; label: string }[]; delayMin: number;
+    pomodoro: { on: boolean; work: number; brk: number };
+    schedule: { id: string; days: number[]; start: string; end: string; on: boolean }[];
+    mute: boolean;
+  };
+  stats: { today: { day: string; minutes: number; attempts: number }; week: { day: string; minutes: number; attempts: number }[]; recent: { at: number; what: string; device: string }[] };
+  nextScheduled: number | null;
+  skipped: string[];
 }
