@@ -216,3 +216,24 @@ body.still *, body.still *::before, body.still *::after { animation-play-state: 
 .list.phones { margin-top: 8px; }
 .list.phones li .what small { display: block; font: 10px var(--font-mono); color: var(--ink-3); }
 .list.phones li.live { border-left-color: var(--ai); }
+
+/* ---- study mode ---- */
+.study .study-big { margin: 6px 0 2px; font: 300 30px/1.1 var(--font-hero); color: var(--ink); }
+.study .study-big .dim { font: 400 12px var(--font-display); letter-spacing: .1em; }
+.study-stats { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; align-items: end; height: 54px; margin-top: 10px; }
+.study-stats div { display: grid; grid-template-rows: 1fr auto; height: 100%; text-align: center; }
+.study-stats i { align-self: end; background: var(--accent); opacity: .75; min-height: 2px; }
+.study-stats span { font: 9px var(--font-mono); color: var(--ink-3); margin-top: 2px; }
+.study-setup { margin-top: 10px; }
+.study-setup summary { cursor: pointer; font: 400 10.5px var(--font-display); letter-spacing: .14em; color: var(--ink-2); padding: 6px 0; }
+.study-setup .field { display: grid; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+.study-setup textarea, .study-setup select, .study-grid input, #study-sched input { color-scheme: dark; background: rgba(4, 14, 15, .8); color: var(--ink); border: 1px solid var(--line-hi); font: 12px var(--font-mono); padding: 6px; }
+.study-setup textarea { resize: vertical; width: 100%; box-sizing: border-box; }
+.study-grid { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+.study-grid input { width: 52px; }
+.study-setup h3 { margin: 12px 0 6px; font: 400 10.5px var(--font-display); letter-spacing: .14em; color: var(--ink-3); }
+#study-sched li { align-items: center; flex-wrap: wrap; }
+#study-sched .days { display: flex; gap: 2px; flex-wrap: nowrap; flex: none; }
+#study-sched .days button { width: 22px; height: 22px; font: 10px var(--font-mono); color: var(--ink-3); border: 1px solid var(--line); }
+#study-sched .days button.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+#study-sched input[type=time] { width: 92px; }
