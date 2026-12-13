@@ -45,6 +45,14 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
   first, so you can write offline; they go to the Pi when it can be reached, straight to it if you ran
   `sudo ava-vault public on` there (your PC can be off), otherwise through Ava on your PC. Checking with Ava needs
   your PC on.
+- **Study mode** (panel → Home → *Study mode*, the Android app's *Study* tab, or ask Ava: "study mode for 2 hours"):
+  for a set time, the apps and sites you block are shut out on this PC and on your phone and tablet. On Windows,
+  blocked programs are closed as they open and blocked sites are turned away in every browser (a proxy
+  auto-config file Ava serves, set only during the lock; no admin needed). On Android, a blocked app is sent home
+  with a cover saying why, sites are blocked by a local DNS filter, and Do Not Disturb goes on. Pomodoro breaks
+  unlock everything for a few minutes; sessions can start on a schedule; ending early takes a delay you choose
+  (5 minutes by default; Ava can't skip it either). Stats show minutes studied and blocked tries per day. Calls,
+  alarms, Windows itself and Ava are never blocked. Quitting Ava lifts the lock on this PC only.
 - **Projects** (panel → *Projects*, the tray, Home, or just ask "open my kitchen project"): long chats in a window
   of their own. Each project keeps instructions for Claude, pinned notes, text files and its own memory of decisions,
   and holds any number of chats. A chat is saved by Claude Code, so it carries on where you left off, even after a
@@ -291,6 +299,8 @@ src/main/workspaceTools.ts  Claude's workspace_ tools · workspaceWindow.ts the 
 src/main/vault.ts       Pi storage client: pairing (certificate checked against the code, then pinned), list/search/read/save/move/trash
 src/main/vaultTools.ts  Claude's storage_ tools
 src/main/notesTools.ts  Claude's note_ tools (marks, typed copy, quiz, diagrams with the SVG cleaned)
+src/main/study.ts       study mode: sessions, Pomodoro, schedule, stats; on Windows closes blocked programs and serves the site-blocking proxy file
+src/main/studyTools.ts  Claude's study_ tools
 src/renderer/notes.ts   the phone's Notes tab: pen canvas, offline store (IndexedDB), sync with the Pi, Ava's panel
 pi/                     the Pi side: ava_vault.py (the service) and install.sh (one-command setup)
 src/main/projects.ts    projects (projects/<id>/): instructions, notes, memory, files, chats and their messages
