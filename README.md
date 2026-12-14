@@ -1,7 +1,7 @@
 # Ava
 
-A Windows desktop AI companion powered by Claude, inspired by [Roamies](https://github.com/KenKaiii/Roamies)
-and written fresh, Windows only. Named after the AI in *Ex Machina*; formerly called Ghostline (0.6.0 renamed it and
+A desktop AI companion for Windows and macOS powered by Claude, inspired by [Roamies](https://github.com/KenKaiii/Roamies)
+and written fresh. (The Mac version is new: see [Ava on a Mac](#ava-on-a-mac).) Named after the AI in *Ex Machina*; formerly called Ghostline (0.6.0 renamed it and
 moves your data from `%APPDATA%\Ghostline` to `%APPDATA%\Ava` on first start, leaving the old folder as a backup).
 
 It lives as a small button in the tray next to the clock. Everything else happens at your cursor:
@@ -204,6 +204,57 @@ Say it in one breath ("Hey Ava, what's on tomorrow?") or pause after "Hey Ava". 
 (`talkMaxSeconds`); whatever was said by then goes to Claude. Esc or "never mind" cancels. The listener pauses during
 conversations and while you hold Ctrl+Alt, and the tray menu can mute it. **Talk to Ava now** (tray, Home, Settings)
 starts a conversation without the wake word.
+
+## Ava on a Mac
+
+Ava runs on macOS 12 (Monterey) or later, on Apple silicon (M1 and later) and Intel Macs. Everything works the same
+as on Windows: answers at the cursor, visuals, Projects, the Workspace, Pi storage, notes, the phone app, Study mode,
+"Hey Ava", voice and app control.
+
+**Install**
+
+1. From the newest release, download **`Ava-x.y.z-arm64.dmg`** (Apple silicon) or **`Ava-x.y.z-x64.dmg`**
+   (Intel). Not sure? Apple menu → About This Mac: "Chip: Apple M…" means arm64.
+2. Open it and drag **Ava** into **Applications**.
+3. Open Ava from Applications. Ava isn't signed with an Apple Developer ID, so macOS says it "could not verify"
+   it: click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
+   next to Ava, then **Open Anyway** again (with your password or Touch ID). macOS remembers this; you only do it
+   once per download.
+4. Ava appears as an **A** icon in the menu bar (no Dock icon). Click it for the panel, right-click for the menu.
+   Sign in with Claude: a Terminal window opens with Claude Code's own sign-in, and your browser opens to finish it.
+
+**Permissions** (macOS asks for each the first time it's needed; you can change them in System Settings →
+Privacy & Security):
+
+| Permission | What it's for |
+|---|---|
+| **Screen & System Audio Recording** | Screenshots when you ask about your screen (Tab in the prompt, the area tool). Quit and reopen Ava after allowing it. |
+| **Accessibility** | Control apps: clicking, typing and reading windows' buttons. Asked when you turn on *Control apps*. |
+| **Microphone** | Hold Ctrl+Option to talk, and "Hey Ava". |
+| **Speech Recognition** | Turning what you say into text, with the recognition built into macOS (on your Mac for English). |
+
+**Keys on a Mac:** tap **Control+Shift** to ask, hold **Control+Option** to talk, **Control+Shift+A** for an area;
+the other shortcuts are the same as on Windows with Control for Ctrl and Option for Alt.
+
+**Updates:** a Mac without an Apple Developer ID can't install updates by itself. Ava checks for new versions and
+shows **DOWNLOAD UPDATE** in the panel (and a notification); open the new disk image and drag Ava into Applications
+to replace the old one. Your settings and data stay (they live in `~/Library/Application Support/Ava`). Because
+the new copy has a new signature, macOS may ask you to switch **Accessibility** off and on again for Ava.
+
+**Different on a Mac:**
+- Ava controls apps through macOS's Accessibility API. The app's **menu bar** (File, Edit, View…) is part of what it
+  reads. It never touches Terminal and other terminals, System Settings, Keychain Access, Passwords, Activity
+  Monitor, password managers or security prompts, and never types into password fields.
+- **Study mode** quits blocked apps (by name, e.g. *Discord*) and blocks sites through the proxy setting of each
+  network service, which needs an administrator account (most Macs' main account is one). It's put back when the
+  session ends or Ava quits.
+- **Phone lock** from the phone app puts the Mac's display to sleep, which locks it when "Require password after
+  sleep" is on (the default).
+- The phone connection works the same way. For Funnel or Tailscale, install the Tailscale app for Mac; Cloudflare's
+  tunnel program comes with Ava.
+
+**Build it yourself** (on a Mac with Xcode's command line tools): `npm ci && npm run dist:mac`. That compiles the
+Swift helpers in `native/mac/` and makes `release/Ava-x.y.z-<arch>.dmg` for your Mac's processor.
 
 ## Updates
 

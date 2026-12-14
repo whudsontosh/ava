@@ -1,4 +1,5 @@
-# Builds the Windows installer and publishes it as a GitHub Release. Installed copies of Ava find the new
+# Builds the Windows installer and publishes it as a GitHub Release, then adds the two Mac disk images (Apple
+# silicon and Intel) to the same release. Installed copies of Ava find the new
 # release on their next update check and update themselves. A release happens when:
 #   - the version in package.json changes on main (e.g. `npm version patch` + push), or
 #   - a version tag (v1.2.3) is pushed, or
@@ -29,6 +30,9 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
 
@@ -130,7 +134,7 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists"
           else
-            gh release create "$TAG" --draft --verify-tag --title "Ava $TAG" --notes "Ava $TAG. Installed copies update themselves; new installs: download Ava-Setup-${TAG#v}.exe below."
+            gh release create "$TAG" --draft --verify-tag --title "Ava $TAG" --notes "Ava $TAG. Windows: installed copies update themselves; new installs: download Ava-Setup-${TAG#v}.exe below. Mac: download Ava-${TAG#v}-arm64.dmg (Apple silicon: M1 and later) or Ava-${TAG#v}-x64.dmg (Intel), open it and drag Ava into Applications. The first time, macOS asks you to confirm it in System Settings → Privacy & Security → Open Anyway."
           fi
 
       - name: Build installer (and upload it to the release)
@@ -157,4 +161,71 @@ jobs:
         with:
           name: Ava-installer
           path: release/*.exe
+          retention-days: 14
+
+  # The Mac versions, built after the Windows release exists and added to it. Not signed with an Apple Developer ID
+  # (ad hoc instead), so Macs ask once: System Settings → Privacy & Security → Open Anyway. Installed Macs find new
+  # versions here and offer the download (see src/main/updater.ts).
+  mac:
+    needs: windows
+    if: needs.windows.outputs.mode != 'skip'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the Mac helpers (ava-hands, ava-ocr, ava-wake)
+        shell: bash
+        run: ./native/mac/build.sh assets
+
+      - name: Smoke-test the helpers
+        shell: bash
+        run: |
+          xcrun swift native/mac/smoke/draw.swift "$RUNNER_TEMP/ocr-test.png"
+          node native/mac/smoke/smoke.cjs assets "$RUNNER_TEMP/ocr-test.png"
+
+      - name: Bundle cloudflared
+        shell: bash
+        run: node scripts/mac-cloudflared.cjs ${{ matrix.arch }} assets/cloudflared
+
+      - name: Build the disk image
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build && npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+
+      - name: Check the app
+        shell: bash
+        run: node scripts/mac-check.cjs release ${{ matrix.arch }}
+
+      - name: Add it to the release
+        if: needs.windows.outputs.mode == 'publish'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: gh release upload "$TAG" release/*.dmg --clobber
+
+      - name: Attach the disk image to this run
+        if: needs.windows.outputs.mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ava-mac-${{ matrix.arch }}
+          path: release/*.dmg
           retention-days: 14

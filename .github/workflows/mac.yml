@@ -34,6 +34,10 @@ jobs:
           xcrun swift native/mac/smoke/draw.swift "$RUNNER_TEMP/ocr-test.png"
           node native/mac/smoke/smoke.cjs assets "$RUNNER_TEMP/ocr-test.png"
 
+      - name: End-to-end (drives TextEdit)
+        shell: bash
+        run: node native/mac/smoke/e2e.cjs assets
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22

@@ -61,7 +61,7 @@ const port = 47300 + Math.floor(Math.random() * 500);
     fs.writeFileSync(path.join(pi.root, 'photo.jpg'), Buffer.alloc(2000, 1));
     // A device that connects and says nothing must not hold up the service.
     const idle = require('node:net').connect(port, '127.0.0.1'); idle.on('error', () => {});
-    await until(() => new Promise((r) => { const c = require('node:tls').connect({ port, host: '127.0.0.1', rejectUnauthorized: false }, () => { c.end(); r(true); }); c.on('error', () => r(false)); }));
+    await until(() => new Promise((r) => { const c = require('node:tls').connect({ port, host: '127.0.0.1', rejectUnauthorized: false }, () => { c.end(); r(true); }); c.on('error', () => r(false)); }), 30_000); // slow CI machines (GitHub's Intel Macs) take a while to start Python
 
     // Pairing: the certificate must match the code; codes work once.
     const wrongFp = pi.code.slice(0, 10) + (pi.code.endsWith('000000') ? '111111' : '000000');
