@@ -47,7 +47,9 @@ function startPi(name, port) {
   fs.writeFileSync(config, JSON.stringify({ root, port, name }));
   const code = execFileSync(python, [SERVER, 'pair', '--config', config]).toString().match(/Code:\s+(\S+)/)[1];
   const p = spawn(python, [SERVER, 'serve', '--config', config], { stdio: ['ignore', 'ignore', 'pipe'] });
-  return { root, code, p, config };
+  let err = ''; p.stderr.on('data', (b) => { err = (err + b).slice(-3000); });
+  p.on('exit', (c) => { if (c) console.error(`[vault test] ${name} service exited ${c}: ${err}`); });
+  return { root, code, p, config, err: () => err };
 }
 const until = async (fn, ms = 8000) => { const t = Date.now(); for (;;) { try { const r = await fn(); if (r) return r; } catch { /* not yet */ } if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 150)); } };
 const port = 47300 + Math.floor(Math.random() * 500);
@@ -61,7 +63,8 @@ const port = 47300 + Math.floor(Math.random() * 500);
     fs.writeFileSync(path.join(pi.root, 'photo.jpg'), Buffer.alloc(2000, 1));
     // A device that connects and says nothing must not hold up the service.
     const idle = require('node:net').connect(port, '127.0.0.1'); idle.on('error', () => {});
-    await until(() => new Promise((r) => { const c = require('node:tls').connect({ port, host: '127.0.0.1', rejectUnauthorized: false }, () => { c.end(); r(true); }); c.on('error', () => r(false)); }), 30_000); // slow CI machines (GitHub's Intel Macs) take a while to start Python
+    await until(() => new Promise((r) => { const c = require('node:tls').connect({ port, host: '127.0.0.1', rejectUnauthorized: false }, () => { c.end(); r(true); }); c.on('error', () => r(false)); }), 30_000) // slow CI machines take a while to start Python
+      .catch((e) => { throw new Error(`${e.message}; the Pi service said: ${pi.err().slice(-800) || 'nothing'} (${execFileSync(python, ['--version']).toString().trim()})`); });
 
     // Pairing: the certificate must match the code; codes work once.
     const wrongFp = pi.code.slice(0, 10) + (pi.code.endsWith('000000') ? '111111' : '000000');
