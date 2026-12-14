@@ -25,8 +25,9 @@ export function runScript(code: string, shell: Shell, env: Record<string, string
   if (typeof sh === 'string') return Promise.reject(new Error(sh));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ava-mod-'));
   const file = path.join(dir, `script${sh.ext}`);
-  // PowerShell reads a UTF-8 file correctly only with a BOM.
-  fs.writeFileSync(file, (sh.ext === '.ps1' ? '﻿' : '') + code.replace(/\r?\n/g, process.platform === 'win32' ? '\r\n' : '\n'));
+  // PowerShell reads a UTF-8 file correctly only with a BOM; both Windows shells are told to write UTF-8 output.
+  const pre = sh.ext === '.ps1' ? '﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n' : sh.ext === '.cmd' ? '@chcp 65001 >nul\n' : '';
+  fs.writeFileSync(file, (pre + code).replace(/\r?\n/g, process.platform === 'win32' ? '\r\n' : '\n'));
   return new Promise((resolve, reject) => {
     let out = '';
     const add = (b: Buffer) => { if (out.length < MAX_OUT) out += b.toString('utf8'); };
