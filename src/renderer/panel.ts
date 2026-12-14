@@ -161,6 +161,7 @@
     $('wf-empty').hidden = list.length > 0;
   }
   g.onWorkflows(() => void loadWorkflows());
+  document.getElementById('wf-open')?.addEventListener('click', () => g.openMods());
   void loadWorkflows();
   $('selftest-btn').addEventListener('click', async () => {
     const btn = $<HTMLButtonElement>('selftest-btn'), ul = $('selftest');

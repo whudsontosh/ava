@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:;" />
+  <title>Ava · Mods</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="mods.css" />
+</head>
+<body>
+  <header class="bar">
+    <span class="logo dark"></span>
+    <h1>AVA <b>MODS</b></h1>
+    <span class="crumb" id="crumb"></span>
+    <span class="win">
+      <button id="w-min" title="Minimise" aria-label="Minimise">—</button>
+      <button id="w-max" title="Maximise" aria-label="Maximise">▢</button>
+      <button id="w-close" class="close" title="Close" aria-label="Close">✕</button>
+    </span>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="side-head"><span>YOUR MODS</span><span class="row"><button class="btn" id="import" title="Add a .avamod file someone sent you">IMPORT</button><button class="btn primary" id="new">+ NEW</button></span></div>
+      <ul class="mods" id="list"></ul>
+      <form class="make" id="make">
+        <label for="make-text">Describe a mod and Ava builds it</label>
+        <textarea id="make-text" rows="3" placeholder="“When I start study mode, open my notes and quiz me on Calc at the end”"></textarea>
+        <button class="btn primary">ASK AVA</button>
+      </form>
+    </aside>
+
+    <section class="stage" id="stage">
+      <div class="empty-state" id="empty">
+        <h2>MAKE AVA YOURS</h2>
+        <p>A mod is a routine Ava runs for you: open apps, click and type, ask Claude, use any of Ava's tools, show cards, run scripts. Start it from a button, a hotkey, a phrase you say, a time of day, or something happening (study mode starting, an app opening).</p>
+        <p>Build one here step by step, or describe it on the left and Ava writes it. You see what a mod can do before it's saved.</p>
+        <span class="row"><button class="btn primary" id="empty-new">+ NEW MOD</button><button class="btn" id="empty-import">IMPORT A MOD</button></span>
+      </div>
+
+      <div class="editor" id="editor" hidden>
+        <div class="head">
+          <input id="f-icon" class="icon" maxlength="4" aria-label="Icon" title="An emoji or a character" />
+          <input id="f-name" class="name" maxlength="60" placeholder="Name" aria-label="Name" />
+          <label class="tog" title="Off: triggers do nothing, it's hidden from Home and the tray"><input type="checkbox" id="f-on" /><i></i><span>ON</span></label>
+          <span class="grow"></span>
+          <span class="dirty" id="dirty" hidden>UNSAVED</span>
+          <button class="btn" id="view" title="Edit the .avamod file itself">FILE</button>
+          <button class="btn" id="export">EXPORT</button>
+          <button class="btn danger" id="delete">DELETE</button>
+          <button class="btn primary" id="save">SAVE</button>
+        </div>
+        <input id="f-desc" class="desc" maxlength="300" placeholder="What it does, in one line" aria-label="Description" />
+        <p class="problem" id="problem" hidden></p>
+        <ul class="needs" id="needs"></ul>
+
+        <div class="form" id="form">
+          <h3>STARTS WITH <small>(none: run it from here)</small></h3>
+          <ul class="triggers" id="triggers"></ul>
+          <div class="adds" id="trigger-adds"></div>
+
+          <h3>ASKS FOR <small>(filled in before it runs; use as {{name}})</small></h3>
+          <ul class="inputs" id="inputs"></ul>
+          <div class="adds"><button class="btn" id="add-input">+ INPUT</button></div>
+
+          <h3>STEPS <small>(in order; {{name}} fills in a value)</small></h3>
+          <div class="steps" id="steps"></div>
+        </div>
+
+        <div class="raw" id="raw" hidden>
+          <textarea id="raw-text" spellcheck="false" aria-label="The mod file"></textarea>
+          <span class="row"><button class="btn primary" id="raw-apply">USE THIS</button><span class="hint">Format ava-mod/1 · the same file EXPORT writes</span></span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="right" id="right" hidden>
+      <h3>RUN</h3>
+      <form class="run-form" id="run-form"></form>
+      <span class="row"><button class="btn primary" id="run">▶ RUN</button><button class="btn danger" id="stop" hidden>STOP</button><button class="btn" id="dry" title="What it would do, without doing it">DRY RUN</button></span>
+      <p class="hint" id="run-hint"></p>
+      <ol class="log" id="log"></ol>
+      <p class="result" id="result" hidden></p>
+    </aside>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <pre id="modal-detail"></pre>
+      <span class="row"><button class="btn" id="modal-no">NO</button><button class="btn primary" id="modal-yes">YES</button></span>
+    </div>
+  </div>
+
+  <script src="../dist/ui/renderer/mods.js"></script>
+</body>
+</html>

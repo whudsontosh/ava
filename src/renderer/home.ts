@@ -373,7 +373,7 @@
       const b = el('button', 'go', 'RUN', li); b.addEventListener('click', () => void api.action(`workflow:${w.id}`));
       return li;
     }));
-    if (!d.workflows.length) el('li', 'empty', 'Ask Ava to save a routine: "save opening my work apps as a workflow".', flows);
+    if (!d.workflows.length) el('li', 'empty', 'Ask Ava to make a mod: "make a mod that opens my work apps".', flows);
     const maps = $('maps');
     maps.replaceChildren(...d.maps.map((m) => {
       const li = el('li');

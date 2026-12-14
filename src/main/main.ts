@@ -11,6 +11,9 @@ import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
 import { openHome, setupHome } from './home';
 import { deleteWorkflow, describeStep, listWorkflows, onWorkflowsChange } from './workflows';
+import { getMod } from './mods';
+import { openMods, setupMods } from './modWindow';
+import { setupModTriggers, stopModTriggers } from './modTriggers';
 import type { AppInfo, AuthStatus, PanelSettings, PhoneState, ShortcutName, VoiceState } from '../shared/api';
 import { claudeBinary, claudeLogin, claudeLogout, onClaudeAuthChange, refreshClaudeAuth } from './claudecode';
 import { clearHistory, listHistory, onHistoryChange } from './history';
@@ -20,7 +23,7 @@ import { openMindmaps, setupMindmaps } from './mindmapWindow';
 import { openProjects, setupProjects } from './projectWindow';
 import { openWorkspace, setupWorkspace } from './workspaceWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
-import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, showCard, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
+import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, showCard, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runModFromUi, runMod, stopMod, modRunning, modToolNames, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
 import { setPermissionProblemHandler, warmHands } from './hands';
 import { runSmokeIfAsked } from './smoke';
 import { isMac, KEYS } from './platform';
@@ -70,7 +73,7 @@ if (!app.requestSingleInstanceLock()) {
 
 // It lives in the tray: closing windows never quits the app.
 app.on('window-all-closed', () => {});
-app.on('will-quit', () => { globalShortcut.unregisterAll(); stopKeys?.(); });
+app.on('will-quit', () => { stopModTriggers(); globalShortcut.unregisterAll(); stopKeys?.(); });
 
 function start() {
   // Kept from the Ghostline days: Windows ties notifications, the installer's upgrade and the start-with-Windows entry to it.
@@ -118,13 +121,22 @@ function start() {
     apps: () => { if (getSettings().allowControl) void openAtCursor(); else showPanel(); },
     screentext: () => void openAtCursor(),
     workflow: (id) => { if (id) void runWorkflowFromUi(id); },
-    workflows: () => void openAtCursor({ text: 'Save a workflow that ' }),
+    workflows: () => openMods(),
     settings: () => showPanel(),
     phone: () => showPanel(),
     sharefolder: () => void openShareFolder(),
   });
   setupCompanion();
+  setupMods({
+    run: async (id, inputs, confirm) => { const m = getMod(id); return m ? runMod(m, { source: 'window', inputs, confirm }) : 'That mod is gone.'; },
+    stop: () => stopMod(),
+    running: () => modRunning(),
+    ask: (text, full) => void askFromPanel(text, full),
+    tools: () => modToolNames(),
+  });
   registerShortcuts();
+  // Mods' own hotkeys come after Ava's, so Ava's shortcuts always win.
+  setupModTriggers((id, source) => void runModFromUi(id, source));
   startKeys();
   wireIpc();
   startUpdater();
@@ -274,6 +286,13 @@ function rebuildTrayMenu() {
     { label: 'Projects', click: () => openProjects() },
     { label: 'Workspace (maths)', click: () => openWorkspace() },
     { label: 'Mind maps', click: () => openMindmaps() },
+    {
+      label: 'Mods', submenu: [
+        { label: 'Open Mods…', click: () => openMods() },
+        ...(listWorkflows().length ? [{ type: 'separator' as const }] : []),
+        ...listWorkflows().slice(0, 20).map((m) => ({ label: `${m.icon}  ${m.name}`, click: () => void runModFromUi(m.id, 'button') })),
+      ],
+    },
     { label: 'Talk to Ava now', click: () => void startTalk() },
     ...(wakeAvailable() && getSettings().wakeWord ? [{
       label: 'Listen for "Hey Ava"', type: 'checkbox' as const, checked: !getSettings().wakeMuted, toolTip: wakeStateText(),
@@ -619,8 +638,9 @@ function wireIpc() {
   ipcMain.on('projects:openFromPanel', () => { hidePanel(); openProjects(); });
   ipcMain.on('workspace:openFromPanel', () => { hidePanel(); openWorkspace(); });
   ipcMain.handle('shortcut:set', (_e, name: unknown, accel: unknown) => ({ ...setShortcut(String(name) as ShortcutName, String(accel ?? '').slice(0, 60)), settings: panelSettings() }));
-  const wfInfo = () => listWorkflows().map((w) => ({ id: w.id, name: w.name, description: w.description, steps: w.steps.map(describeStep) }));
+  const wfInfo = () => listWorkflows().map((w) => ({ id: w.id, name: `${w.icon} ${w.name}`, description: w.description, steps: w.steps.map(describeStep) }));
   ipcMain.handle('wf:list', () => wfInfo());
+  ipcMain.on('mods:open', () => { hidePanel(); openMods(); });
   ipcMain.on('wf:run', (_e, id: unknown) => { hidePanel(); setTimeout(() => void runWorkflowFromUi(String(id)), 250); });
   ipcMain.handle('wf:delete', (_e, id: unknown) => { deleteWorkflow(String(id)); return wfInfo(); });
   ipcMain.on('briefing:now', () => { hidePanel(); runBriefingNow(); });

@@ -46,6 +46,7 @@ const api: GhostApi = {
   runWorkflow: (id) => ipcRenderer.send('wf:run', id),
   deleteWorkflow: (id) => ipcRenderer.invoke('wf:delete', id),
   onWorkflows: (cb) => on<void>('wf:changed', cb),
+  openMods: () => ipcRenderer.send('mods:open'),
   briefingNow: () => ipcRenderer.send('briefing:now'),
   openHome: () => ipcRenderer.send('home:open'),
   checkEmail: () => ipcRenderer.send('email:check'),

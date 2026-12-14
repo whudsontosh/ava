@@ -20,7 +20,7 @@ import { addHistory } from './history';
 import { log } from './log';
 import { sdkServers } from './mcp';
 import { saveNote } from './notes';
-import { avaTools, makeAllowMcp, runWorkflow, systemPromptText, toolContext } from './overlay';
+import { avaTools, makeAllowMcp, runMod, systemPromptText, toolContext } from './overlay';
 import { addDevice, deviceForToken, listDevices, notifyPhone, noticesSince, onNotice, safeName, setPush, shareDir, vapidKeys, type PhoneDevice } from './phonePush';
 import { getSettings } from './settings';
 import { clientIp, Guard } from './guard';
@@ -95,7 +95,7 @@ function phoneAgent(): Agent {
     allowedApps: allowed,
   };
   agent = new Agent(out, {
-    system: () => `${systemPromptText()}\n\nThe user is talking to you from their PHONE (paired with Ava), probably away from their PC. Keep answers short for a small screen; visuals you draw appear on the phone. You can still use their PC: app control acts on the PC they can't see, so take a look screenshot to check results and tell them what you did. Any permission question (apps, connections, workflows) is asked on their phone. send_to_phone puts PC files in the phone's Files tab.`,
+    system: () => `${systemPromptText()}\n\nThe user is talking to you from their PHONE (paired with Ava), probably away from their PC. Keep answers short for a small screen; visuals you draw appear on the phone. You can still use their PC: app control acts on the PC they can't see, so take a look screenshot to check results and tell them what you did. Any permission question (apps, connections, mods) is asked on their phone. send_to_phone puts PC files in the phone's Files tab.`,
     builtinTools: () => (getSettings().webSearch ? ['WebSearch', 'WebFetch'] : []),
     tools: avaTools(out, ctx),
     mcpServers: sdkServers,
@@ -357,7 +357,7 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
       const wf = findWorkflow(String(b.id ?? ''));
       if (!wf) return json(res, 404, { error: 'No such workflow.' });
       json(res, 200, { ok: true });
-      const result = await runWorkflow(wf, { confirm: askPhone });
+      const result = await runMod(wf, { source: 'phone', confirm: askPhone });
       send('toast', result);
       if (!clients.size) void notifyPhone('Workflow', result, { tag: 'workflow' });
       return;

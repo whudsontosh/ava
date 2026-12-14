@@ -8,6 +8,7 @@ type Tone = import('../shared/visuals').Tone;
 type MapsApi = import('../shared/api').MapsApi;
 type ProjectsApi = import('../shared/api').ProjectsApi;
 type WsApi = import('../shared/api').WsApi;
+type ModsApi = import('../shared/api').ModsApi;
 type HomeApi = import('../shared/api').HomeApi;
 type HomeData = import('../shared/api').HomeData;
 type MindNode = import('../shared/api').MindNode;
@@ -20,6 +21,7 @@ interface Window {
   maps: MapsApi;
   projects: ProjectsApi;
   ws: WsApi;
+  mods: ModsApi;
   katex: { render(tex: string, el: HTMLElement, opts?: Record<string, unknown>): void };
   math: { compile(expr: string): { evaluate(scope?: Record<string, unknown>): unknown }; parse(expr: string): unknown };
   home: HomeApi;

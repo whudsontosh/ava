@@ -70,7 +70,7 @@ timelines, tables, step-by-step demos and 3D models. And like Roamies, it can:
 
 Home (0.9): the panel's **Home** button (or the tray) opens one window with everything at a glance: a live night
 city with the real weather outside (rain, snow, fog, storms, stars), the clock and day, this week's calendar with
-each day's forecast, the inbox, what's next, reminders, a 7-day forecast, the month, notes, workflows, mind maps,
+each day's forecast, the inbox, what's next, reminders, a 7-day forecast, the month, notes, mods, mind maps,
 recent questions, what Ava knows, her status with a self-test, and every tool, including ones in development. Weather
 comes from Open-Meteo (free, no account; set your city in Home or Settings → Daily). **Sync** reads this week's
 calendar and your inbox through your Claude account (read-only), automatically when it's over two hours old.
@@ -79,7 +79,7 @@ Ava on your phone (1.0): Settings → **Phone** links an Android phone to Ava, f
 data). It shows your Home (weather, today, inbox, the week, reminders, the forecast, notes), lets you ask Ava from the
 phone (answers with visuals, and Ava's "Allow?" questions appear there to answer), sends **notifications** (reminders,
 meeting heads-ups, the morning briefing, answers that finish while the app is closed), and has a **PC** tab: see your
-screen, run workflows, open a link on the PC, get or set the PC clipboard, and lock the PC. **Files** go both ways:
+screen, run mods, open a link on the PC, get or set the PC clipboard, and lock the PC. **Files** go both ways:
 send photos and files from the phone into `%USERPROFILE%\Ava Share\From phone`, and download what's in Ava Share,
 including anything you ask Ava on the PC to "send to my phone".
 
@@ -130,8 +130,18 @@ Getting more done (0.7):
 - **Check email**: Ava reads your Gmail through your Claude account and shows what needs you as a table, with drafts
   on request. Reading never asks; sending, replying, forwarding or deleting asks every single time.
 - **Meeting heads-ups**: a notification and a card 5–30 minutes before events (Settings → Daily).
-- **Workflows**: ask Ava to "save opening my work apps as a workflow". Run it from the panel, the tray, or by typing
-  `run work setup`; it replays without asking Claude, finding buttons by their visible text. Esc stops it.
+- **Mods** (Windows and Mac): your own routines, in the Mods window (tray → Mods, Home, or the panel). A mod starts
+  from a button (Home and the tray), a hotkey, a phrase you type or say ("start study prep"), a schedule, or an event
+  (Ava starting, study mode starting or ending, a break, an app opening). It can ask you for a few details first,
+  then runs its steps: open sites, apps and files; click by visible text, type and press keys; ask Claude and keep
+  the answer; use any of Ava's own tools (study mode, notes, Pi storage, the Workspace…); if/else; Yes/No questions;
+  cards, notifications (also on your phone) and the clipboard; and scripts (PowerShell or cmd on Windows, zsh or
+  bash on a Mac). Build one step by step, edit its file directly, or describe it and Ava writes it: you see what it
+  can do before it's saved. Each mod is one `.avamod` file (format `ava-mod/1`), so you can EXPORT one and send it
+  to a friend, who IMPORTs it (it arrives turned off). Safety: a script runs only after you approve its exact text on
+  that computer (changing it asks again; approvals never travel with the file), values reach scripts as `AVA_<NAME>`
+  environment variables rather than being pasted into code, and mods go through the same Allow cards, hands-off apps
+  and blocked keys as Ava herself. Esc or STOP ends a run. Old workflows became mods with a button automatically.
 - **Reads text on screen**: Windows' built-in text recognition lets Ava read and click things apps don't expose
   (games, canvases, PDFs, remote desktops): "click Export PDF" just works.
 - **Web search** for anything current (news, weather, prices, docs).
@@ -327,6 +337,8 @@ your question ─▶ agent.ts ─▶ Agent SDK ─▶ Claude Code ─▶ Claude
 src/main/main.ts        tray button, panel window, shortcuts, IPC
 src/main/overlay.ts     cursor overlay: prompt, area select, voice, screenshots, reminders, the Claude conversation
 src/main/tools.ts       remember / forget / set_reminder / schedule_task / skills / point_at (+ walkthroughs) / open
+src/main/mods.ts        mods: the ava-mod/1 format, checking, the store, script approvals (modRun.ts runs them,
+                        modTriggers.ts starts them, modScript.ts runs scripts, modWindow.ts + ui/mods.html)
 src/main/control.ts     using apps: windows / look / read_window / act, per-app permission, Esc to stop
 src/main/hands.ts       drives ava-hands.exe (UI Automation + SendInput) and ava-ocr.exe (text recognition)
 src/main/home.ts        the Home window: data, tools list, calendar/inbox sync

@@ -26,7 +26,10 @@ import { isMac, OS, platformPrompt } from './platform';
 import { log } from './log';
 import { mcpRule } from './permissions';
 import { briefingNow, rememberEvents, startRoutine } from './routine';
-import { deleteWorkflow, describeStep, findWorkflow, listWorkflows, saveWorkflow, workflowFromPrompt, type Workflow } from './workflows';
+import { approveScripts, cleanMod, deleteMod, describeTrigger, findMod, listMods, MOD_GUIDE, modFromPrompt, needsOf, needsText, NO_TOOL, saveMod, scriptHash, scriptsApproved, type Mod } from './mods';
+import { dryRun, execMod, type ModHost, type RunLog } from './modRun';
+import { runScript } from './modScript';
+import { modRunEvent, openMods } from './modWindow';
 import { classify, openTarget } from './tools';
 import { runStep } from './hands';
 import { applyOps, createMap, deleteMap, findMap, getMap, listMaps, outline, saveMap, type MapOp } from './mindmaps';
@@ -104,7 +107,7 @@ function systemPrompt(): string {
     'Be quick and direct. Keep the written answer short: one to four sentences, or a few bullets. Visuals carry the detail.',
     "When a picture would explain better than words, call show_visuals once, early: a mindmap for a topic's parts, a flow for a process or decision, a chart for quantities, a timeline for order in time, a table to compare, steps for a how-to or demonstration, a model for a physical object or machine. Simple questions need no visuals. Never repeat the visuals in your text.",
     "For email (if you have a mail tool, e.g. Gmail from their Claude account): search and read freely; to triage, show a show_visuals table (From | Subject | When | What it needs) of what needs attention, newest first, and offer drafts. Create drafts rather than sending; only send, reply, forward or delete when they clearly ask, and Ava will ask them to confirm each one.",
-    "Productivity: set_clipboard puts text on their clipboard (use it whenever you produce text they'll paste). Quick notes they save live in the mind map called Notes (under Inbox); when they ask to sort or review notes, use mind_map. When they describe a routine they repeat, offer to save it with workflow so they can run it in one click.",
+    "Productivity: set_clipboard puts text on their clipboard (use it whenever you produce text they'll paste). Quick notes they save live in the mind map called Notes (under Inbox); when they ask to sort or review notes, use mind_map. When they describe a routine they repeat, or want Ava to do something on a hotkey, a phrase, a schedule or an event, offer to make it a mod with the mod tool (they see and approve it before it's saved). \"run <name>\" runs a mod.",
     "When they ask about their schedule, calendar or plans, call show_schedule (not show_visuals) with the dates they mean. When they want a mind map they can keep, edit or add to later, use mind_map instead of a show_visuals mindmap.",
     'If a screenshot is attached it is their screen (or the area they selected) at that moment; the note says where their cursor was. "This" or "here" usually means what\'s near the cursor or inside the selected area. When they ask where something is or how to do something on screen, use point_at to ring the exact spots.',
     "Remember lasting things they tell you about themselves with remember; set reminders with set_reminder when they ask to be reminded; open sites, files or apps with open when they ask (they'll be asked to allow it).",
@@ -237,34 +240,48 @@ color: amber, teal, blue, pink, white, rust.`,
       },
     },
     {
-      name: 'workflow',
-      description: `The user's saved workflows: routines Ava replays step by step without you (they run them from the panel, the tray, or by typing "run <name>"). Use save when they ask to save/automate a routine ("every morning I open…", "save what we just did as…"); steps should find things by visible text so they survive windows moving. Actions: list; save {name, description, steps}; run {name} (asks them first); delete {name}.
-Steps: {do: open, target: url | app name | file/folder path} · {do: wait, ms} · {do: focus, window: app or title} · {do: key, keys: "ctrl+t", window?} · {do: type, text, window?} · {do: click, text: visible words to click, nth?, button?: right, clicks?: 2, window?} · {do: scroll, dir: up|down, amount?, window?}. window defaults to the top window on their current screen. Add waits after opening apps or pages (1500-4000 ms).`,
+      name: 'mod',
+      description: `The user's mods: their own routines that Ava runs (from a button on Home or the tray, a hotkey, a phrase, a schedule or an event), made in the Mods window or by you. Use write when they ask to automate something, make/change a mod, or "save what we just did"; read a mod before changing it and send the whole mod back. Prefer Ava's tools and visible-text clicks over scripts. write shows them a preview with what the mod can do and saves only if they say yes. Actions: list; read {name}; write {mod, open?}; check {mod} (validate + what it would do, saves nothing); run {name, inputs?} (asks them first); delete {name}.
+${MOD_GUIDE}`,
       shape: (z) => ({
-        action: z.enum(['list', 'save', 'run', 'delete']),
+        action: z.enum(['list', 'read', 'write', 'check', 'run', 'delete']),
         name: z.string().optional(),
-        description: z.string().optional(),
-        steps: z.array(z.object({
-          do: z.enum(['open', 'wait', 'focus', 'key', 'type', 'click', 'scroll']),
-          target: z.string().optional(), ms: z.number().optional(), window: z.string().optional(), keys: z.string().optional(),
-          text: z.string().optional(), nth: z.number().optional(), button: z.enum(['left', 'right']).optional(), clicks: z.number().optional(),
-          dir: z.enum(['up', 'down']).optional(), amount: z.number().optional(),
-        })).optional(),
+        mod: z.record(z.string(), z.unknown()).optional().describe('The whole mod, in the format above'),
+        inputs: z.record(z.string(), z.string()).optional(),
+        open: z.boolean().optional().describe('Open it in the Mods window after saving'),
       }),
       async run(input) {
-        const i = input as { action: string; name?: string; description?: string; steps?: unknown[] };
+        const i = input as { action: string; name?: string; mod?: Record<string, unknown>; inputs?: Record<string, string>; open?: boolean };
         if (i.action === 'list') {
-          const l = listWorkflows();
-          return { text: l.length ? l.map((w) => `${w.name}: ${w.description || w.steps.map(describeStep).join(', ')}`).join('\n') : 'No workflows saved yet.' };
+          const l = listMods();
+          return { text: l.length ? l.map((m) => `${m.icon} ${m.name}${m.enabled ? '' : ' (off)'}: ${m.description || `${m.steps.length} steps`} [${m.triggers.map(describeTrigger).join('; ') || 'no triggers'}]`).join('\n') : 'No mods yet.' };
         }
-        if (i.action === 'save') {
-          const r = saveWorkflow(i.name, i.description, i.steps);
-          return typeof r === 'string' ? { text: r, isError: true } : { text: `Saved "${r.name}" (${r.steps.length} steps). They can run it from Ava's panel, the tray menu, or by typing "run ${r.name}".` };
+        if (i.action === 'write' || i.action === 'check') {
+          const all = listMods();
+          const known = (i.mod && typeof i.mod.id === 'string' ? all.find((m) => m.id === i.mod!.id) : undefined)
+            ?? (i.mod && typeof i.mod.name === 'string' ? all.find((m) => m.name.toLowerCase() === String(i.mod!.name).trim().toLowerCase()) : undefined);
+          const m = cleanMod(i.mod, known?.id);
+          if (typeof m === 'string') return { text: m, isError: true };
+          const bad = needsOf(m).tools.filter((t) => !modToolNames().includes(t));
+          if (bad.length) return { text: `Unknown tool${bad.length > 1 ? 's' : ''} in a tool step: ${bad.join(', ')}. Ava's tools: ${modToolNames().join(', ')}.`, isError: true };
+          const summary = modSummary(m);
+          if (i.action === 'check') return { text: `Looks valid.\n${summary}\nWhat it would do:\n${dryRun(m).join('\n')}` };
+          if (!(await ctx.confirm(`${known ? 'Update' : 'Save'} the mod "${m.name}"?`, summary))) return { text: 'Not saved (they said no). Ask what to change.' };
+          const saved = saveMod(known ? { ...m, id: known.id } : { ...m, id: undefined });
+          if (typeof saved === 'string') return { text: saved, isError: true };
+          // They saw the scripts in the preview and said yes: that approves exactly these scripts.
+          if (scriptHash(saved)) approveScripts(saved);
+          if (i.open) openMods({ show: saved.id });
+          return { text: `Saved "${saved.name}". ${saved.triggers.length ? `Runs: ${saved.triggers.map(describeTrigger).join('; ')}.` : 'Run it from the Mods window.'} They can edit it in the Mods window.` };
         }
-        const wf = findWorkflow(i.name ?? '');
-        if (!wf) return { text: `No workflow called "${i.name ?? ''}". Use list.`, isError: true };
-        if (i.action === 'delete') { deleteWorkflow(wf.id); return { text: `Deleted "${wf.name}".` }; }
-        return { text: await runWorkflow(wf, { confirm: ctx.confirm }) };
+        const m = findMod(i.name ?? '');
+        if (!m) return { text: `No mod called "${i.name ?? ''}". Use list.`, isError: true };
+        if (i.action === 'read') return { text: JSON.stringify({ ...m, updated: undefined }, null, 1) };
+        if (i.action === 'delete') {
+          if (!(await ctx.confirm(`Delete the mod "${m.name}"?`, 'This removes its file; it can\'t be undone.'))) return { text: 'Not deleted.' };
+          deleteMod(m.id); return { text: `Deleted "${m.name}".` };
+        }
+        return { text: await runMod(m, { source: 'claude', inputs: i.inputs, confirm: ctx.confirm }) };
       },
     },
     {
@@ -755,77 +772,144 @@ export async function showScheduleOffline() {
   whenLoaded(() => { ensureWindow().show(); event({ type: 'visual', visual: { kind: 'schedule', title: 'Next 7 days', ...data } }); });
 }
 
-// ---- workflows --------------------------------------------------------------------------------------------------
-let workflowBusy = false;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// ---- mods (were workflows) -----------------------------------------------------------------------------------------
+let modBusy: string | null = null;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Run a saved workflow step by step (no Claude). Asks first; Esc stops it. Returns what happened. */
-export async function runWorkflow(wf: Workflow, opts: { ask?: boolean; confirm?: (title: string, detail: string) => Promise<boolean> } = {}): Promise<string> {
-  if (workflowBusy) return 'Another workflow is running.';
-  const needsHands = wf.steps.some((st) => st.do !== 'open' && st.do !== 'wait');
-  if (needsHands && !handsAvailable()) return 'Workflows that click and type only run on Windows and macOS.';
-  if (needsHands && !getSettings().allowControl) return 'Turn on "Control apps" in Ava\'s Settings to run workflows that click and type.';
-  if (opts.ask !== false) {
-    const summary = wf.steps.map(describeStep).join(' · ');
-    if (!(await (opts.confirm ?? askUser)(`Run "${wf.name}"?`, summary.length > 300 ? summary.slice(0, 300) + '…' : summary))) return 'Not run (you said no).';
+/** A mod's permissions and steps in a few lines (save previews, confirmations). */
+export function modSummary(m: Mod): string {
+  const needs = needsText(needsOf(m)).map((n) => `${n.level === 'danger' ? '⚠ ' : '• '}${n.text}`);
+  const scripts: string[] = [];
+  const walkS = (steps: Mod['steps']) => { for (const st of steps) { if (st.do === 'script') scripts.push(st.code.trim().slice(0, 400)); if (st.do === 'if') { walkS(st.then); if (st.else) walkS(st.else); } } };
+  walkS(m.steps);
+  return [
+    `${m.icon} ${m.name}${m.description ? ` — ${m.description}` : ''}`,
+    `Runs: ${m.triggers.map(describeTrigger).join('; ') || 'from the Mods window'}`,
+    ...(m.inputs.length ? [`Asks for: ${m.inputs.map((x) => x.label).join(', ')}`] : []),
+    `Steps: ${dryRun(m).slice(0, 12).join(' · ')}${m.steps.length > 12 ? ' …' : ''}`,
+    ...needs,
+    ...scripts.map((c, i) => `Script ${i + 1}:\n${c}`),
+  ].join('\n');
+}
+
+/** Names of Ava's tools a mod's tool step may call. */
+let modToolList: ToolHandler[] | null = null;
+function modTools(): ToolHandler[] { return (modToolList ??= avaTools(chat, toolContext()).filter((t) => !NO_TOOL.has(t.name))); }
+export const modToolNames = () => modTools().map((t) => t.name);
+
+// Claude for a mod's ask steps: its own conversation, started fresh for each run.
+let modReply: { text: string; done: (t: string) => void; fail: (e: Error) => void } | null = null;
+const modAgent = new Agent((e) => {
+  if (!modReply) return;
+  if (e.type === 'delta') modReply.text += e.text;
+  else if (e.type === 'done') modReply.done(modReply.text);
+  else if (e.type === 'error') modReply.fail(new Error(e.message));
+}, {
+  system: () => `${systemPrompt()}\n\nRight now you are a step inside one of the user's mods (a routine they set up). Do what the step asks, using tools if needed, then reply with ONLY the result text (it's saved and used by later steps): no greeting, no preamble, no follow-up question.`,
+  builtinTools: () => (getSettings().webSearch ? ['WebSearch', 'WebFetch'] : []),
+  tools: modTools(),
+  mcpServers: sdkServers,
+  allowMcp: makeAllowMcp((t, d) => askUser(t, d), allowedApps),
+});
+
+function modHost(confirm: (title: string, detail: string) => Promise<boolean>): ModHost {
+  return {
+    async open(target) { const t = classify(target); if (typeof t === 'string') return t; return openTarget(t); },
+    async act(where, step) { await runStep(where, step); },
+    async click(where, text, nth, button, clicks) {
+      // The text may take a moment to appear (a page loading): look a few times.
+      let at: Awaited<ReturnType<typeof locateText>> = '';
+      for (let tries = 0; tries < 4; tries++) {
+        at = await locateText(where, text, nth);
+        if (typeof at !== 'string' || stoppedFlag) break;
+        await sleep(900);
+      }
+      if (typeof at === 'string') throw new Error(at);
+      await runStep(where, { do: 'click', x: at.x, y: at.y, button, clicks });
+    },
+    async ask(prompt, withScreen) {
+      const shot = withScreen ? await shotOfDisplay(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), "Screenshot of the user's screen") : null;
+      return new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => { modAgent.stop(); fin(); reject(new Error('Claude took too long (5 min).')); }, 300_000);
+        const fin = () => { clearTimeout(timer); modReply = null; };
+        modReply = { text: '', done: (t) => { fin(); resolve(t.trim()); }, fail: (e) => { fin(); reject(e); } };
+        void modAgent.send(prompt, shot ?? undefined);
+      });
+    },
+    async tool(name, input) {
+      const t = modTools().find((x) => x.name === name);
+      if (!t) return { text: `Ava has no tool called ${name}.`, isError: true };
+      const r = await t.run(input, 'mod');
+      return { text: r.text, isError: r.isError };
+    },
+    confirm,
+    show(title, text) { showCard(text, title, undefined, false, 'MOD'); },
+    notify(title, text, phone) { new Notification({ title, body: text }).show(); if (phone) void notifyPhone(title, text, { tag: 'mod' }); },
+    async copy(text) { await clipboard.writeText(text.slice(0, 200_000)); },
+    async paste() { return clipboard.readText(); },
+    script: runScript,
+    stopped: () => stoppedFlag,
+    sleep,
+  };
+}
+
+export type ModSource = 'button' | 'hotkey' | 'phrase' | 'schedule' | 'event' | 'claude' | 'phone' | 'window';
+
+/**
+ * Run a mod. Mods you start yourself (a button, a hotkey, your phrase, the phone, the Mods window) just run;
+ * Claude asks first. Scripts run only once you approved their exact text. Returns what happened.
+ */
+export async function runMod(m: Mod, opts: { source: ModSource; inputs?: Record<string, string>; confirm?: (title: string, detail: string) => Promise<boolean> }): Promise<string> {
+  if (modBusy) return `"${modBusy}" is still running.`;
+  if (!m.enabled && opts.source !== 'window' && opts.source !== 'claude') return `"${m.name}" is turned off (Mods window).`;
+  const confirm = opts.confirm ?? askUser;
+  const needs = needsOf(m);
+  if (needs.control && !handsAvailable()) return 'Mods that click and type only run on Windows and macOS.';
+  if (needs.control && !getSettings().allowControl) return `"${m.name}" clicks and types: turn on "Control apps" in Ava's Settings first.`;
+  if (opts.source === 'claude' && !(await confirm(`Run "${m.name}"?`, dryRun(m, opts.inputs).join(' · ').slice(0, 400)))) return 'Not run (they said no).';
+  if (!scriptsApproved(m)) {
+    const detail = modSummary(m).split('\n').filter((l) => l.startsWith('⚠') || l.startsWith('Script') || !/^[•A-Z]/.test(l)).join('\n');
+    if (!(await confirm(`Let "${m.name}" run commands on this computer?`, `${detail}\n\nOnly allow scripts you understand or trust. Changing a script asks again.`))) return `"${m.name}" didn't run: its script wasn't allowed.`;
+    approveScripts(m);
   }
-  workflowBusy = true;
+  modBusy = m.name;
   stoppedFlag = false;
   const ctx = toolContext();
-  ctx.status(`RUNNING ${wf.name.toUpperCase()} · ESC TO STOP`);
+  ctx.status(`RUNNING ${m.name.toUpperCase()} · ESC TO STOP`);
   setCompanion('acting');
+  modAgent.clear();
+  modRunEvent({ id: m.id, state: 'start' });
   try {
-    for (const [i, st] of wf.steps.entries()) {
-      if (stoppedFlag) return `Stopped "${wf.name}" at step ${i + 1} (Esc).`;
-      const where = 'window' in st && st.window ? st.window : 'front';
-      try {
-        switch (st.do) {
-          case 'open': {
-            const t = classify(st.target);
-            if (typeof t === 'string') throw new Error(t);
-            const e = await openTarget(t);
-            if (e) throw new Error(e);
-            await sleep(600);
-            break;
-          }
-          case 'wait': await sleep(st.ms); break;
-          case 'focus': await runStep(st.window, { do: 'focus' }); break;
-          case 'key': await runStep(where, { do: 'key', keys: st.keys }); break;
-          case 'type': await runStep(where, { do: 'type', text: st.text }); break;
-          case 'scroll': await runStep(where, { do: 'scroll', dir: st.dir, amount: st.amount }); break;
-          case 'click': {
-            // The text may take a moment to appear (a page loading): look a few times.
-            let at: Awaited<ReturnType<typeof locateText>> = '';
-            for (let tries = 0; tries < 4; tries++) {
-              at = await locateText(where, st.text, st.nth ?? 1);
-              if (typeof at !== 'string' || stoppedFlag) break;
-              await sleep(900);
-            }
-            if (typeof at === 'string') throw new Error(at);
-            await runStep(where, { do: 'click', x: at.x, y: at.y, button: st.button ?? 'left', clicks: st.clicks ?? 1 });
-            break;
-          }
-        }
-        await sleep(250);
-      } catch (e) {
-        return `"${wf.name}" stopped at step ${i + 1} (${describeStep(st)}): ${e instanceof Error ? e.message : String(e)}`;
-      }
-    }
-    return `Done: ${wf.name}.`;
+    const r = await execMod(m, opts.inputs ?? {}, modHost(confirm), (l: RunLog) => modRunEvent({ id: m.id, state: 'log', log: l }));
+    modRunEvent({ id: m.id, state: 'end', ok: r.ok, text: r.text });
+    log(`[mods] ${m.name} (${opts.source}): ${r.text}`);
+    return r.text;
   } finally {
     ctx.status(null);
-    workflowBusy = false;
+    modBusy = null;
     setCompanion('idle');
   }
 }
 
-/** Run from the panel or tray: the outcome shows as a card. */
-export async function runWorkflowFromUi(id: string) {
-  const wf = findWorkflow(id);
-  if (!wf) return;
-  const r = await runWorkflow(wf);
-  showCard(r, 'Ava workflow', undefined, false, 'WORKFLOW');
+/** The Mods window's STOP (same as Esc). */
+export function stopMod() { stoppedFlag = true; modAgent.stop(); }
+export const modRunning = () => modBusy;
+
+/** Kept for callers from before mods. */
+export const runWorkflow = (m: Mod, opts: { ask?: boolean; confirm?: (title: string, detail: string) => Promise<boolean> } = {}) =>
+  runMod(m, { source: opts.ask === false ? 'phrase' : 'claude', confirm: opts.confirm });
+
+/** Run from a button, the tray, a hotkey, a schedule or an event: the outcome shows as a card. A mod with inputs
+ *  started by hand opens its form in the Mods window first. */
+export async function runModFromUi(id: string, source: ModSource = 'button') {
+  const m = listMods().find((x) => x.id === id) ?? findMod(id);
+  if (!m) return;
+  if (m.inputs.length && (source === 'button' || source === 'hotkey' || source === 'phrase')) { openMods({ run: m.id }); return; }
+  const r = await runMod(m, { source });
+  const quiet = /^Done: /.test(r) && JSON.stringify(m.steps).match(/"do":"(show|notify)"/);
+  if (!quiet) showCard(r, `Ava · ${m.name}`, undefined, false, 'MOD');
 }
+export const runWorkflowFromUi = (id: string) => runModFromUi(id, 'button');
 
 /** A Windows notification plus a small card at the top right (reminders, heads-ups, saved notes). */
 export function showCard(text: string, title = 'Ava', id = `c${Date.now()}`, notify = true, kind = 'REMINDER') {
@@ -887,12 +971,13 @@ export function setupOverlay(opts: { openPanel: () => void }) {
       clipText = null;
     }
     pendingQuestion = shown;
-    // "run <workflow name>": replayed right here, without asking Claude.
-    const wf = !clipText ? workflowFromPrompt(shown) : null;
+    // "run <mod name>", or a mod's own phrase: run right here, without asking Claude.
+    const wf = !clipText ? modFromPrompt(shown) : null;
     if (wf) {
       const id = randomUUID();
+      if (wf.inputs.length) { openMods({ run: wf.id }); setTimeout(() => { chat({ type: 'delta', id, text: `**${wf.name}** needs a few details: fill them in the Mods window.` }); chat({ type: 'done', id, stopped: false }); }, 0); return { id }; }
       setTimeout(() => chat({ type: 'delta', id, text: `Running **${wf.name}**…` }), 0);
-      void runWorkflow(wf, { ask: false }).then((r) => { chat({ type: 'delta', id, text: `\n\n${r}` }); chat({ type: 'done', id, stopped: false }); });
+      void runMod(wf, { source: 'phrase' }).then((r) => { chat({ type: 'delta', id, text: `\n\n${r}` }); chat({ type: 'done', id, stopped: false }); });
       return { id };
     }
     const p = withScreen ? await (pending ?? Promise.resolve(null)) : null;

@@ -119,7 +119,7 @@
       b.addEventListener('click', async () => { b.disabled = true; try { await call('/api/workflow', { body: { id: f.id } }); toast(`Starting ${f.name}…`); } catch (e) { toast((e as Error).message); } finally { b.disabled = false; } });
       return li;
     }));
-    if (!d.workflows.length) el('li', 'empty', 'Ask Ava to save a routine as a workflow.', $('flows'));
+    if (!d.workflows.length) el('li', 'empty', 'Ask Ava on your PC to make a mod with a button.', $('flows'));
     $('pc-info').textContent = `Ava ${d.version} · ${d.system.monitors.join(', ')}`;
   }
   $('sync').addEventListener('click', async () => { await call('/api/sync', { body: {} }).catch(() => {}); toast('Syncing your calendar and inbox…'); setTimeout(() => void loadHome(), 2000); });

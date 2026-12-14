@@ -144,6 +144,7 @@ export interface GhostApi {
   runWorkflow(id: string): void;
   deleteWorkflow(id: string): Promise<WorkflowInfo[]>;
   onWorkflows(cb: () => void): () => void;
+  openMods(): void;
   briefingNow(): void;
   /** Open the Home window. */
   openHome(): void;
@@ -467,4 +468,41 @@ export interface StudyView {
   stats: { today: { day: string; minutes: number; attempts: number }; week: { day: string; minutes: number; attempts: number }[]; recent: { at: number; what: string; device: string }[] };
   nextScheduled: number | null;
   skipped: string[];
+}
+
+// ---- Mods window ------------------------------------------------------------------------------------------------------
+/** A mod as the Mods window edits it (the .avamod file's contents). Steps are kept loose here; main checks them. */
+export interface ModData {
+  format?: string; id?: string; name: string; icon: string; description: string; enabled: boolean;
+  triggers: Record<string, unknown>[]; inputs: { id: string; label: string; kind: 'text' | 'long' | 'choice'; choices?: string[]; default?: string }[];
+  steps: Record<string, unknown>[]; updated?: number;
+}
+export interface ModView {
+  mod: ModData & { id: string };
+  triggers: string[];
+  needs: { level: 'danger' | 'warn' | 'info'; text: string }[];
+  scripts: boolean;
+  approved: boolean;
+  hotkeyProblem: string | null;
+}
+export interface ModRunEvent { id: string; state: 'start' | 'log' | 'end'; log?: { at: string; text: string; state: 'run' | 'ok' | 'skip' | 'fail' | 'note' }; ok?: boolean; text?: string }
+export interface ModsApi {
+  list(): Promise<ModView[]>;
+  save(mod: ModData): Promise<{ ok: boolean; error?: string; view?: ModView }>;
+  check(mod: ModData): Promise<{ ok: boolean; error?: string; lines?: string[]; needs?: ModView['needs'] }>;
+  remove(id: string): Promise<void>;
+  enable(id: string, on: boolean): Promise<void>;
+  run(id: string, inputs: Record<string, string>): Promise<string>;
+  stop(): Promise<void>;
+  importFile(): Promise<{ ok: boolean; error?: string; view?: ModView }>;
+  exportFile(id: string): Promise<{ ok: boolean; error?: string }>;
+  ask(text: string): Promise<void>;
+  tools(): Promise<string[]>;
+  info(): Promise<{ mac: boolean; running: string | null; control: boolean }>;
+  confirm(id: string, yes: boolean): void;
+  onChanged(cb: () => void): () => void;
+  onRun(cb: (e: ModRunEvent) => void): () => void;
+  onShow(cb: (s: { show?: string; run?: string }) => void): () => void;
+  onConfirm(cb: (c: { id: string; title: string; detail: string }) => void): () => void;
+  close(): void; minimize(): void; toggleMaximize(): void;
 }
