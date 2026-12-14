@@ -32,7 +32,9 @@ S.setStudyPlatform({
 });
 
 const MIN = 60_000;
-const T0 = new Date(2026, 11, 14, 19, 0).getTime(); // a Monday, 7pm
+// A Monday, 7pm, at least a day from now: the proxy file Ava serves is decided by the real clock, so the test's
+// session must not be over yet in real time (a fixed date made this test fail once that date had passed).
+const T0 = (() => { const d = new Date(Date.now() + 86_400_000); d.setHours(19, 0, 0, 0); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); return d.getTime(); })();
 
 (async () => {
   // ---- cleaning -------------------------------------------------------------------------------------------------------
