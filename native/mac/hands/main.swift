@@ -47,7 +47,7 @@ func readWindow(_ target: String, _ maxN: Int) throws -> [String: Any] {
                  kAXHelpAttribute, kAXPlaceholderValueAttribute as String] as [String]
     let wr = w.rect.insetBy(dx: -4, dy: -4)
 
-    func add(_ e: AXUIElement, _ a: [String: AnyObject]) -> Bool {
+    func add(_ e: AXUIElement, _ a: [String: AnyObject], inWindow: Bool = true) -> Bool {
         let axRole = a[kAXRoleAttribute] as? String ?? ""
         let sub = a[kAXSubroleAttribute] as? String ?? ""
         var role = AX.roles[axRole] ?? axRole.replacingOccurrences(of: "AX", with: "")
@@ -63,7 +63,7 @@ func readWindow(_ target: String, _ maxN: Int) throws -> [String: Any] {
         if name.isEmpty && !AX.interactive.contains(role) { return false }
         guard let p = AX.point(a[kAXPositionAttribute]), let s = AX.size(a[kAXSizeAttribute]) else { return false }
         let r = CGRect(origin: p, size: s)
-        guard let ra = rectArray(r), wr.intersects(r) else { return false }
+        guard let ra = rectArray(r), !inWindow || wr.intersects(r) else { return false }
         id += 1
         els[id] = e
         var item: [String: Any] = ["id": id, "role": role, "name": name, "rect": ra]
@@ -85,7 +85,7 @@ func readWindow(_ target: String, _ maxN: Int) throws -> [String: Any] {
         for it in items.dropFirst() { // the first is the Apple menu
             scanned += 1
             let a = AX.many(it, names)
-            _ = add(it, a)
+            _ = add(it, a, inWindow: false)
         }
     }
 

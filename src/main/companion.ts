@@ -23,6 +23,7 @@ function create() {
     webPreferences: { preload: path.join(ROOT, 'dist', 'preload', 'companion-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setIgnoreMouseEvents(true);
   win.loadFile(path.join(ROOT, 'ui', 'companion.html'));
   win.webContents.on('will-navigate', (e) => e.preventDefault());

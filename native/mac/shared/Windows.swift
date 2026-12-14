@@ -135,9 +135,15 @@ enum Wins {
         throw Fail("No open window matches \"\(target)\".")
     }
 
-    /// The topmost window at a point (Ava's own overlay doesn't count).
+    /// The topmost window at a point (Ava's own overlay doesn't count). Menus and pop-ups above apps count; the
+    /// invisible full-screen layers macOS keeps above everything (the Dock's, the window manager's) don't.
     static func at(_ p: CGPoint) -> Win? {
-        list(allLayers: true).first { $0.rect.contains(p) && !isSelf($0) && $0.layer < 1000 }
+        let screens = screenRects()
+        return list(allLayers: true).first { w in
+            guard w.rect.contains(p), !isSelf(w), w.layer < 1000 else { return false }
+            if w.layer != 0 && screens.contains(where: { abs($0.width - w.rect.width) < 2 && abs($0.height - w.rect.height) < 2 }) { return false }
+            return true
+        }
     }
 
     /// Bring a window to the front with keyboard focus.

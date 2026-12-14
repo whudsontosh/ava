@@ -471,6 +471,8 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
+  // Mac: on every Space, and over apps in full screen, like the cursor it follows.
+  if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(ROOT, 'ui', 'overlay.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

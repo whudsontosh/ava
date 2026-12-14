@@ -70,7 +70,7 @@ const call = (cmd, args = {}) => new Promise((resolve) => {
   const png = path.join(os.tmpdir(), 'ava-e2e.png');
   execFileSync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-R', `${x},${y},${w},${h}`, png]);
   const o = JSON.parse(execFileSync(path.join(dir, 'ava-ocr'), [png]).toString());
-  const text = (o.lines ?? []).map((l) => l.text).join(' | ');
+  const text = (o.lines ?? []).map((l) => l.text).join(' ');
   ok(/Set by Ava HELLO/i.test(text), `OCR of the window shows it: ${text.slice(0, 300)}`);
 
   const at = await call('at', { x: x + Math.round(w / 2), y: y + Math.round(h / 2) });

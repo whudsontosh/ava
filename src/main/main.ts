@@ -189,6 +189,8 @@ function createPanel() {
       nodeIntegration: false,
     },
   });
+  // Mac: the panel opens on whichever Space you're on (it hangs from the menu bar icon there).
+  if (isMac) panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   panel.loadFile(path.join(ROOT, 'ui', 'panel.html'));
   panel.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url);

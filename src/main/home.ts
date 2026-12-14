@@ -13,6 +13,7 @@ import { Agent } from './agent';
 import { getSchedule } from './calendar';
 import { refreshClaudeAuth } from './claudecode';
 import { handsAvailable, helperPath } from './hands';
+import { helperFile } from './platform';
 import { listHistory, onHistoryChange } from './history';
 import { listMemory, onMemoryChange } from './memory';
 import { findMap, listMaps, onMapsChanged } from './mindmaps';
@@ -120,7 +121,7 @@ export async function homeData(): Promise<HomeData> {
   const nm = notesMap ? findMap(notesMap.id) : null;
   const inbox = nm?.root.children.find((c) => c.text.toLowerCase() === 'inbox');
   const c = loadCache();
-  const helper: HomeData['system']['helper'] = !handsAvailable() ? 'n/a' : !fs.existsSync(helperPath('ava-hands.exe')) ? 'missing' : s.allowControl ? 'ready' : 'off';
+  const helper: HomeData['system']['helper'] = !handsAvailable() ? 'n/a' : !fs.existsSync(helperPath(helperFile('ava-hands'))) ? 'missing' : s.allowControl ? 'ready' : 'off';
   return {
     version: app.getVersion(), model: currentModel(), speed: s.speed, signedIn, city: s.briefingCity,
     weather, weatherError,
