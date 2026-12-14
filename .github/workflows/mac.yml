@@ -48,6 +48,9 @@ jobs:
 
       - name: Unit tests (failures as annotations)
         shell: bash
+        env:
+          # The Intel runner blocks connections to a Python server, so the Pi storage test runs its units only there.
+          AVA_SKIP_VAULT_LIVE: ${{ matrix.arch == 'x64' && '1' || '' }}
         run: |
           npm run build 2>&1 | sed -E 's/^(src\/[^(]+)\(([0-9]+),([0-9]+)\): error (.*)$/::error file=\1,line=\2,col=\3::\4/'
           fail=0

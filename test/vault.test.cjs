@@ -39,6 +39,9 @@ assert.equal(V.fmtBytes(1_500_000_000), '1.5 GB');
 const python = process.env.PYTHON || 'python3';
 const can = process.platform !== 'win32' && (() => { try { execFileSync(python, ['--version']); execFileSync('openssl', ['version']); return true; } catch { return false; } })();
 if (!can) { console.log('vault ok (units only: no python3/openssl here)'); process.exit(0); }
+// GitHub's Intel Mac runners don't let connections reach a Python server there (TCP times out even on 127.0.0.1);
+// the live part runs on Linux and on the Apple silicon runner instead.
+if (process.env.AVA_SKIP_VAULT_LIVE) { console.log('vault ok (units only: AVA_SKIP_VAULT_LIVE)'); process.exit(0); }
 
 const SERVER = path.join(__dirname, '..', 'pi', 'ava_vault.py');
 function startPi(name, port) {

@@ -1,7 +1,7 @@
 {
   "name": "ava-desktop",
   "productName": "Ava",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "A desktop AI companion powered by Claude, for Windows and macOS.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
