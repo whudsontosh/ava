@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.ghostline.app.helper</string>
+  <key>CFBundleName</key><string>Ava</string>
+  <key>NSMicrophoneUsageDescription</key><string>Ava listens for "Hey Ava" and to what you say when you hold Ctrl+Option to talk.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Ava turns what you say into text with the speech recognition built into macOS.</string>
+</dict>
+</plist>

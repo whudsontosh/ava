@@ -1,0 +1,81 @@
+# Builds Ava for macOS on a branch, without publishing: the Swift helpers, their smoke test, the unit tests and both
+# disk images (Apple silicon and Intel). Problems show as annotations on the run. Releases come from release.yml.
+name: Mac build
+on:
+  push:
+    branches: ['mac', 'mac-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the helpers
+        shell: bash
+        run: |
+          set -o pipefail
+          ./native/mac/build.sh assets 2>&1 | tee build.log | sed -E 's/^(.*\.swift):([0-9]+):([0-9]+): error: (.*)$/::error file=\1,line=\2,col=\3::\4/'
+
+      - name: Smoke-test the helpers
+        shell: bash
+        run: |
+          xcrun swift native/mac/smoke/draw.swift "$RUNNER_TEMP/ocr-test.png"
+          node native/mac/smoke/smoke.cjs assets "$RUNNER_TEMP/ocr-test.png"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests (failures as annotations)
+        shell: bash
+        run: |
+          npm run build 2>&1 | sed -E 's/^(src\/[^(]+)\(([0-9]+),([0-9]+)\): error (.*)$/::error file=\1,line=\2,col=\3::\4/'
+          fail=0
+          for f in test/*.test.cjs; do
+            if out=$(node "$f" 2>&1); then echo "::notice::$f ok"; else fail=1; echo "::error::$f: $(echo "$out" | grep -v '^\[ava\]' | tail -12 | tr '\n' ' ' | cut -c1-900)"; fi
+          done
+          exit $fail
+
+      - name: Bundle cloudflared
+        shell: bash
+        run: node scripts/mac-cloudflared.cjs ${{ matrix.arch }} assets/cloudflared
+
+      - name: Build the disk image
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -o pipefail
+          npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never 2>&1 | tee eb.log | grep -E '⨯|error|Error' | sed 's/^/::warning::/' || true
+          ls -l release
+          test -n "$(ls release/*.dmg 2>/dev/null)"
+
+      - name: Check the app
+        shell: bash
+        run: node scripts/mac-check.cjs release ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Ava-mac-${{ matrix.arch }}
+          path: |
+            release/*.dmg
+            build.log
+            eb.log
+          retention-days: 14
