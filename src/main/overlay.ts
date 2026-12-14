@@ -21,7 +21,8 @@ import { makeTools, type ShotMeta, type ToolContext } from './tools';
 import { getSchedule } from './calendar';
 import { saveNote } from './notes';
 import { notifyPhone, sendToPhoneTool } from './phonePush';
-import { captureAvailable, captureRect, monitorAt, mouseMonitor } from './capture';
+import { captureAvailable, captureRect, macCaptureError, monitorAt, mouseMonitor } from './capture';
+import { isMac, OS, platformPrompt } from './platform';
 import { log } from './log';
 import { mcpRule } from './permissions';
 import { briefingNow, rememberEvents, startRoutine } from './routine';
@@ -98,7 +99,8 @@ export const systemPromptText = () => systemPrompt();
 function systemPrompt(): string {
   const mem = memoryPrompt();
   return [
-    "You are Ava, an AI companion on the user's Windows desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held Ctrl+Alt and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.",
+    `You are Ava, an AI companion on the user's ${isMac ? 'Mac' : 'Windows'} desktop, like a sharp friend looking over their shoulder. They tapped Ctrl+Shift (or held ${isMac ? 'Ctrl+Option' : 'Ctrl+Alt'} and spoke) and asked from a small prompt at their mouse cursor; your answer appears as an overlay right there.`,
+    platformPrompt(),
     'Be quick and direct. Keep the written answer short: one to four sentences, or a few bullets. Visuals carry the detail.',
     "When a picture would explain better than words, call show_visuals once, early: a mindmap for a topic's parts, a flow for a process or decision, a chart for quantities, a timeline for order in time, a table to compare, steps for a how-to or demonstration, a model for a physical object or machine. Simple questions need no visuals. Never repeat the visuals in your text.",
     "For email (if you have a mail tool, e.g. Gmail from their Claude account): search and read freely; to triage, show a show_visuals table (From | Subject | When | What it needs) of what needs attention, newest first, and offer drafts. Create drafts rather than sending; only send, reply, forward or delete when they clearly ask, and Ava will ask them to confirm each one.",
@@ -343,7 +345,7 @@ export function toolContext(): ToolContext {
     },
     allowedApps,
     findText: async (text, nth) => {
-      if (!handsAvailable()) return 'Reading text on screen only works on Windows.';
+      if (!handsAvailable()) return 'Reading text on screen only works on Windows and macOS.';
       const r = await locateText('@screen', text, nth);
       return typeof r === 'string' ? r : { rect: r.rect, text: r.text };
     },
@@ -352,12 +354,14 @@ export function toolContext(): ToolContext {
 
 /** A display's position and size in real screen pixels. */
 function physicalBounds(d: Display) {
+  if (isMac) return { x: d.bounds.x, y: d.bounds.y, w: d.bounds.width, h: d.bounds.height }; // points, like the helpers
   const o = process.platform === 'win32' ? screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }) : { x: d.bounds.x * d.scaleFactor, y: d.bounds.y * d.scaleFactor };
   return { x: o.x, y: o.y, w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) };
 }
 
 /** Screen pixels → DIP rectangle. */
 function physToDip(r: [number, number, number, number]) {
+  if (isMac) return { x: r[0], y: r[1], w: r[2], h: r[3] };
   if (process.platform === 'win32') {
     const d = screen.screenToDipRect(null, { x: r[0], y: r[1], width: r[2], height: r[3] });
     return { x: d.x, y: d.y, w: d.width, h: d.height };
@@ -514,20 +518,20 @@ async function grab(display: Display, edge: number, byMouse = false): Promise<Na
     try {
       const pb = physicalBounds(display);
       const mon = byMouse ? mouseMonitor() : monitorAt({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2 });
-      const cap = mon ? captureRect(mon) : null;
+      const cap = mon ? await captureRect(mon) : null;
       if (mon && cap) {
-        let img = nativeImage.createFromBitmap(cap.bgra, { width: cap.width, height: cap.height, scaleFactor: 1 });
+        let img = cap.image;
         const k = edge ? fitScale(cap.width, cap.height, edge) : 1;
         if (k < 1) img = img.resize({ width: Math.max(1, Math.round(cap.width * k)), height: Math.max(1, Math.round(cap.height * k)), quality: 'better' });
         if (!img.isEmpty()) {
           grabbedBounds.set(display.id, mon);
-          lastShotHow = `Windows, ${byMouse ? 'monitor under the mouse' : 'by position'}: ${mon.w}x${mon.h} at ${mon.x},${mon.y}`;
-          if (Math.abs(Math.round(display.bounds.width * display.scaleFactor) - mon.w) > 2) log('screenshot: mouse monitor', mon, 'differs from Electron display', display.id, display.bounds, display.scaleFactor);
+          lastShotHow = `${OS}, ${byMouse ? 'monitor under the mouse' : 'by position'}: ${mon.w}x${mon.h} at ${mon.x},${mon.y}`;
+          if (!isMac && Math.abs(Math.round(display.bounds.width * display.scaleFactor) - mon.w) > 2) log('screenshot: mouse monitor', mon, 'differs from Electron display', display.id, display.bounds, display.scaleFactor);
           return img;
         }
       }
-      log('screenshot: Windows capture returned nothing', mon);
-    } catch (e) { log('screenshot: Windows capture failed:', e); }
+      log(`screenshot: ${OS} capture returned nothing`, mon, isMac ? macCaptureError() : '');
+    } catch (e) { log(`screenshot: ${OS} capture failed:`, e); }
   }
   // 2. Electron's own capture.
   try {
@@ -757,7 +761,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function runWorkflow(wf: Workflow, opts: { ask?: boolean; confirm?: (title: string, detail: string) => Promise<boolean> } = {}): Promise<string> {
   if (workflowBusy) return 'Another workflow is running.';
   const needsHands = wf.steps.some((st) => st.do !== 'open' && st.do !== 'wait');
-  if (needsHands && !handsAvailable()) return 'Workflows that click and type only run on Windows.';
+  if (needsHands && !handsAvailable()) return 'Workflows that click and type only run on Windows and macOS.';
   if (needsHands && !getSettings().allowControl) return 'Turn on "Control apps" in Ava\'s Settings to run workflows that click and type.';
   if (opts.ask !== false) {
     const summary = wf.steps.map(describeStep).join(' · ');

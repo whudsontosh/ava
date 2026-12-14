@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Ava's app mark ("Wisp") on the macOS icon grid: an 824 px rounded tile centred in 1024, with room for the shadow. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b2226"/>
+      <stop offset="1" stop-color="#040c0e"/>
+    </linearGradient>
+    <pattern id="grid" width="41.2" height="41.2" patternUnits="userSpaceOnUse" x="100" y="100">
+      <path d="M41.2 0 L0 0 0 41.2" fill="none" stroke="#5fd3e0" stroke-opacity=".10" stroke-width="2"/>
+    </pattern>
+    <radialGradient id="vig" cx=".5" cy=".55" r=".7">
+      <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".55"/>
+    </radialGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  </g>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#grid)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vig)"/>
+  </g>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184" fill="none" stroke="#5fd3e0" stroke-opacity=".22" stroke-width="3"/>
+  <g filter="url(#glow)">
+    <path d="M330 760 L512 250 L694 760" fill="none" stroke="#5fd3e0" stroke-width="58" stroke-linejoin="miter" stroke-linecap="butt"/>
+    <circle cx="512" cy="600" r="92" fill="none" stroke="#5fd3e0" stroke-opacity=".55" stroke-width="14"/>
+    <circle cx="512" cy="600" r="50" fill="#e4fff9"/>
+  </g>
+</svg>

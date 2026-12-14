@@ -6,12 +6,15 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { transcribeFile } from './hands';
+import { helpersSupported, isMac, KEYS } from './platform';
+// On a Mac the same WAV goes to ava-hands (native/mac), which runs macOS's own speech recognition (on this Mac for
+// English and most major languages).
 
 
 
 export async function transcribe(wav: Buffer): Promise<{ text: string; error?: string }> {
-  if (process.platform !== 'win32') return { text: '', error: 'Voice input uses Windows speech recognition, so it only works on Windows.' };
-  if (wav.length < 16000) return { text: '', error: 'Too short. Hold Ctrl+Alt while you speak.' };
+  if (!helpersSupported) return { text: '', error: 'Voice input uses the speech recognition built into Windows or macOS, so it only works there.' };
+  if (wav.length < 16000) return { text: '', error: `Too short. Hold ${KEYS.hold} while you speak.` };
   const file = path.join(app.getPath('temp'), `ava-voice-${Date.now()}.wav`);
   fs.writeFileSync(file, wav);
   try {
@@ -19,7 +22,8 @@ export async function transcribe(wav: Buffer): Promise<{ text: string; error?: s
     try { text = (await transcribeFile(file)).trim(); }
     catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      if (m.includes('NO_RECOGNIZER')) return { text: '', error: 'Windows has no speech recognizer installed. Add one in Settings → Time & language → Speech.' };
+      if (m.includes('NO_RECOGNIZER')) return { text: '', error: isMac ? "macOS speech recognition isn't available for your language. Check System Settings → Keyboard → Dictation." : 'Windows has no speech recognizer installed. Add one in Settings → Time & language → Speech.' };
+      if (m.includes('SPEECH_DENIED')) return { text: '', error: 'Speech recognition is off for Ava: System Settings → Privacy & Security → Speech Recognition, turn on Ava.' };
       return { text: '', error: `Speech recognition failed: ${m.slice(0, 200)}` };
     }
     if (!text) return { text: '', error: "Didn't catch that. Try again, a bit closer to the mic." };

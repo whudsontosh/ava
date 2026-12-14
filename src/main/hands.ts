@@ -1,13 +1,15 @@
 // Drives ava-hands.exe, the compiled Windows helper (UI Automation + SendInput; source in native/), like Roamies
 // drives its hands-win helper: one long-lived process, one JSON request per line, one JSON reply per line. It starts
 // on first use and restarts if it dies. Text on screen is read by ava-ocr.exe on a picture Ava captures itself.
-// Windows only. (Until 0.8 this was a PowerShell script, which Windows Security flagged and blocked.)
-import { app, nativeImage } from 'electron';
+// (Until 0.8 this was a PowerShell script, which Windows Security flagged and blocked.) On a Mac the same protocol
+// is spoken by ava-hands built from native/mac (Accessibility API + CGEvent), with ava-ocr using Apple's Vision.
+import { app } from 'electron';
+import { helperFile, helpersSupported, isMac, OS } from './platform';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { log } from './log';
-import { captureRect, mouseMonitor } from './capture';
+import { captureRect, mouseMonitor, type Capture } from './capture';
 import { mapOcrLines, type OcrResult } from './textfind';
 
 export interface WinInfo { hwnd: number; title: string; app: string; rect: [number, number, number, number] | null; front?: boolean; here?: boolean; offLimits?: string | null }
@@ -53,18 +55,19 @@ export async function readText(target: { window?: string | number; rect?: [numbe
     rect = win.rect;
   }
   const restore = captureGuard ? await captureGuard() : null;
-  let cap: ReturnType<typeof captureRect>;
-  try { cap = captureRect({ x: rect[0], y: rect[1], w: rect[2], h: rect[3] }); } finally { restore?.(); }
+  let cap: Capture | null;
+  try { cap = await captureRect({ x: rect[0], y: rect[1], w: rect[2], h: rect[3] }); } finally { restore?.(); }
   if (!cap) throw new Error("Couldn't capture that part of the screen.");
   const r = await ocrBitmap(cap, rect[0], rect[1]);
   return { ...r, window: win };
 }
 
-/** Windows' text recognition on captured pixels; word rectangles come back in real screen pixels. */
-async function ocrBitmap(cap: { width: number; height: number; bgra: Buffer }, ox: number, oy: number): Promise<OcrResult> {
+/** The system's text recognition on a captured picture; word rectangles come back in screen units. */
+async function ocrBitmap(cap: Capture, ox: number, oy: number): Promise<OcrResult> {
   // Small UI text reads better enlarged (the engine takes up to maxDim pixels a side; 10000 on current Windows).
-  const k = Math.min(2, (ocrMaxDim || 10000) / Math.max(cap.width, cap.height));
-  let img = nativeImage.createFromBitmap(cap.bgra, { width: cap.width, height: cap.height, scaleFactor: 1 });
+  // A Retina capture is already twice the size, so it isn't enlarged again.
+  const k = Math.min(cap.scale >= 2 ? 1 : 2, (ocrMaxDim || 10000) / Math.max(cap.width, cap.height));
+  let img = cap.image;
   if (Math.abs(k - 1) > 0.01) img = img.resize({ width: Math.max(1, Math.round(cap.width * k)), height: Math.max(1, Math.round(cap.height * k)), quality: 'best' });
   const file = path.join(app.getPath('temp'), `ava-ocr-${process.pid}-${Date.now()}.png`);
   await fs.promises.writeFile(file, img.toPNG());
@@ -72,7 +75,7 @@ async function ocrBitmap(cap: { width: number; height: number; bgra: Buffer }, o
     const out = await runOcr([file]);
     if (!out.ok) throw new Error(out.error || 'Text recognition failed.');
     if (out.maxDim) ocrMaxDim = out.maxDim;
-    return { area: [ox, oy, cap.width, cap.height], language: out.language, lines: mapOcrLines(out.lines ?? [], ox, oy, k) };
+    return { area: [ox, oy, Math.round(cap.width / cap.scale), Math.round(cap.height / cap.scale)], language: out.language, lines: mapOcrLines(out.lines ?? [], ox, oy, k * cap.scale) };
   } finally { fs.promises.unlink(file).catch(() => {}); }
 }
 
@@ -80,7 +83,7 @@ let ocrMaxDim = 0;
 interface OcrOut { ok: boolean; error?: string; language?: string; maxDim?: number; lines?: { text: string; words: { t: string; r: [number, number, number, number] }[] }[] }
 function runOcr(args: string[]): Promise<OcrOut> {
   return new Promise((resolve) => {
-    execFile(helperPath('ava-ocr.exe'), args, { timeout: 30_000, windowsHide: true, maxBuffer: 8 << 20, encoding: 'utf8' }, (e, so, se) => {
+    execFile(helperPath(helperFile('ava-ocr')), args, { timeout: 30_000, windowsHide: true, maxBuffer: 8 << 20, encoding: 'utf8' }, (e, so, se) => {
       try { resolve(JSON.parse(String(so).trim()) as OcrOut); }
       catch {
         const missing = e && (e as NodeJS.ErrnoException).code === 'ENOENT';
@@ -108,16 +111,16 @@ let ready: Promise<void> | null = null;
 let nextId = 1;
 const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 
-export const handsAvailable = () => process.platform === 'win32';
+export const handsAvailable = () => helpersSupported;
 
 function start(): Promise<void> {
   if (ready) return ready;
   ready = new Promise<void>((resolve, reject) => {
-    const p = spawn(helperPath('ava-hands.exe'), [], { windowsHide: true });
+    const p = spawn(helperPath(helperFile('ava-hands')), [], { windowsHide: true });
     proc = p;
     let buf = '';
     let started = false;
-    const boot = setTimeout(() => { if (!started) { reject(new Error('The Windows automation helper took too long to start.')); p.kill(); } }, 20_000);
+    const boot = setTimeout(() => { if (!started) { reject(new Error(`The ${OS} automation helper took too long to start.`)); p.kill(); } }, 20_000);
     p.stdout.setEncoding('utf8');
     p.stdout.on('data', (d: string) => {
       buf += d;
@@ -130,8 +133,8 @@ function start(): Promise<void> {
         try { msg = JSON.parse(line); } catch { continue; }
         if (msg.id === 0 && !started) {
           started = true; clearTimeout(boot); resolve();
-          // Clicks only land right if the helper sees real screen pixels (per-monitor DPI awareness).
-          call<{ awareness: number; virtual: number[] }>('screen').then((r) => {
+          // Clicks only land right if the helper sees real screen pixels (per-monitor DPI awareness). Always so on a Mac.
+          if (!isMac) call<{ awareness: number; virtual: number[] }>('screen').then((r) => {
             if (r.awareness !== 2) console.warn(`[ava] hands: DPI awareness is ${r.awareness}, not per-monitor; clicks may be off on scaled screens`);
           }).catch(() => {});
           continue;
@@ -140,7 +143,7 @@ function start(): Promise<void> {
         if (!w) continue;
         waiting.delete(msg.id);
         clearTimeout(w.timer);
-        if (msg.ok) w.resolve(msg.result); else w.reject(new Error(msg.error || 'The automation helper failed.'));
+        if (msg.ok) w.resolve(msg.result); else w.reject(new Error(macError(msg.error) || 'The automation helper failed.'));
       }
     });
     let err = '';
@@ -152,13 +155,15 @@ function start(): Promise<void> {
       proc = null; ready = null;
       if (!started) {
         clearTimeout(boot);
-        reject(new Error(e.code === 'ENOENT' ? "Ava's Windows helper (ava-hands.exe) is missing: an antivirus may have removed it. Reinstall Ava, or restore it in Windows Security → Protection history." : `Ava's Windows helper didn't start: ${e.message}`));
+        reject(new Error(e.code === 'ENOENT'
+          ? (isMac ? "Ava's helper (ava-hands) is missing from the app. Download Ava again." : "Ava's Windows helper (ava-hands.exe) is missing: an antivirus may have removed it. Reinstall Ava, or restore it in Windows Security → Protection history.")
+          : `Ava's ${OS} helper didn't start: ${e.message}`));
       }
     });
     p.on('exit', () => {
       proc = null;
       ready = null;
-      if (!started) { clearTimeout(boot); reject(new Error(`The Windows automation helper didn't start: ${err.trim().slice(0, 300) || 'no details'}`)); }
+      if (!started) { clearTimeout(boot); reject(new Error(`The ${OS} automation helper didn't start: ${err.trim().slice(0, 300) || 'no details'}`)); }
       log('helper exited', started ? '(was running)' : '(never started)', err.trim().slice(-500));
       for (const [, w] of waiting) { clearTimeout(w.timer); w.reject(new Error('The automation helper stopped.')); }
       waiting.clear();
@@ -169,7 +174,7 @@ function start(): Promise<void> {
 }
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
-  if (!handsAvailable()) throw new Error('Controlling apps only works on Windows.');
+  if (!handsAvailable()) throw new Error('Controlling apps only works on Windows and macOS.');
   await start();
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
@@ -178,6 +183,18 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}, timeoutM
     proc!.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n');
   });
 }
+
+/** The Mac helper starts permission problems with a code; the rest of its message is for people. */
+function macError(e?: string) {
+  if (!e) return e;
+  if (e.startsWith('ACCESSIBILITY: ')) { onPermissionProblem?.('accessibility'); return e.slice(15); }
+  return e;
+}
+let onPermissionProblem: ((what: 'accessibility') => void) | null = null;
+/** Called when macOS refuses because Ava lacks a permission (main.ts opens the right Settings page). */
+export const setPermissionProblemHandler = (fn: (what: 'accessibility') => void) => { onPermissionProblem = fn; };
+/** Mac: whether Accessibility and Screen Recording are allowed, as the helper sees it. */
+export const macPermissions = () => call<{ accessibility: boolean; screen: boolean }>('perm');
 
 export const listWindows = () => call<WinInfo[]>('windows');
 export const whois = (window: string | number) => call<WinInfo>('whois', { window });

@@ -60,7 +60,7 @@ async function store(key: string) {
 export async function saveApiKey(key: string): Promise<{ ok: boolean; error?: string }> {
   const k = key.trim();
   if (!/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(k)) return { ok: false, error: "That doesn't look like an Anthropic key (it should start with sk-ant-)." };
-  if (!(await canEncrypt())) return { ok: false, error: "Windows encryption isn't available, so the key can't be saved safely. Set ANTHROPIC_API_KEY instead." };
+  if (!(await canEncrypt())) return { ok: false, error: "Encryption isn't available, so the key can't be saved safely. Set ANTHROPIC_API_KEY instead." };
   await store(k);
   return { ok: true };
 }

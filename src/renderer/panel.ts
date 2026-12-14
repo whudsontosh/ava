@@ -371,14 +371,15 @@
     const badge = $<HTMLButtonElement>('update-badge');
     badge.hidden = !['downloading', 'ready'].includes(u.status);
     badge.classList.toggle('dl', u.status === 'downloading');
-    badge.textContent = u.status === 'ready' ? `RESTART TO UPDATE · V${u.version}` : `UPDATING ${u.percent ?? 0}%`;
+    const restart = u.manual ? 'DOWNLOAD UPDATE' : 'RESTART TO UPDATE';
+    badge.textContent = u.status === 'ready' ? `${restart} · V${u.version}` : `UPDATING ${u.percent ?? 0}%`;
     const st = $('upd-state'), btn = $<HTMLButtonElement>('upd-btn');
     st.textContent = {
       idle: '', checking: 'CHECKING…', available: `V${u.version} FOUND`, downloading: `DOWNLOADING ${u.percent ?? 0}%`,
-      ready: `V${u.version} READY`, none: 'UP TO DATE', error: 'UPDATE CHECK FAILED', disabled: 'UPDATES OFF IN THIS BUILD',
+      ready: u.manual ? `V${u.version} OUT` : `V${u.version} READY`, none: 'UP TO DATE', error: 'UPDATE CHECK FAILED', disabled: 'UPDATES OFF IN THIS BUILD',
     }[u.status];
     st.title = u.message ?? '';
-    btn.textContent = u.status === 'ready' ? 'RESTART TO UPDATE' : 'CHECK FOR UPDATES';
+    btn.textContent = u.status === 'ready' ? restart : 'CHECK FOR UPDATES';
     btn.disabled = u.status === 'disabled' || u.status === 'checking' || u.status === 'downloading';
   }
   $('update-badge').addEventListener('click', () => g.installUpdate());

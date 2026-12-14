@@ -39,7 +39,7 @@ function tools(gemini = false): HomeTool[] {
     { id: 'ask', name: 'Ask at your cursor', desc: 'Type a question wherever you are; the answer appears right there.', keys: s.tapToAsk ? 'Tap Ctrl + Shift' : undefined, group: 'Ask', status: s.tapToAsk ? 'ready' : 'off' },
     { id: 'area', name: 'Ask about part of the screen', desc: 'Drag over anything on screen and ask about it.', keys: sc.area ? k(sc.area) : undefined, group: 'Ask', status: 'ready' },
     { id: 'talk', name: 'Talk to Ava', desc: 'Hold the keys, speak, let go.', keys: 'Hold Ctrl + Alt', group: 'Ask', status: s.holdToTalk ? 'ready' : 'off' },
-    { id: 'wake', name: 'Wake word', desc: 'Say "Hey Ava", then ask. Listened for on this PC only.', keys: '"Hey Ava"', group: 'Ask', status: s.wakeWord && !s.wakeMuted && wakeAvailable() ? 'ready' : 'off' },
+    { id: 'wake', name: 'Wake word', desc: 'Say "Hey Ava", then ask. Listened for on this computer only.', keys: '"Hey Ava"', group: 'Ask', status: s.wakeWord && !s.wakeMuted && wakeAvailable() ? 'ready' : 'off' },
     { id: 'voice2', name: 'Conversation voice', desc: 'Talk back and forth with Gemini Live; Claude does the work.', group: 'Ask', status: gemini && s.geminiVoice ? 'ready' : 'off' },
     { id: 'web', name: 'Web search', desc: 'News, prices, opening hours, docs: anything current.', group: 'Ask', status: s.webSearch ? 'ready' : 'off' },
     { id: 'schedule', name: 'My schedule', desc: 'Your days as a table, from your calendar.', group: 'Plan', status: 'ready' },

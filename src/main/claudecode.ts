@@ -2,10 +2,12 @@
 // Ava uses it two ways:
 //   1. Sign-in: "Sign in with Claude" runs Claude Code's OWN login (`claude auth login`) in its own window. That's
 //      Anthropic's sign-in flow from start to finish; Ava never sees, stores or handles your Claude
-//      credentials. Claude Code keeps them in %USERPROFILE%\.claude, shared with any Claude Code you already use.
+//      credentials. Claude Code keeps them in %USERPROFILE%\.claude (on a Mac, in the login keychain), shared with
+//      any Claude Code you already use.
 //   2. Answers: agent.ts drives the same binary through the Agent SDK.
 // Anthropic's terms don't allow third-party apps to offer their own Claude.ai login or to handle subscription
 // tokens, which is why this goes through Claude Code's unmodified login instead (see README, "Signing in").
+import { app, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -119,11 +121,21 @@ export function markClaudeSignedOut() {
 export async function claudeLogin(timeoutMs = 5 * 60_000): Promise<boolean> {
   const exe = claudeBinary();
   if (!exe) return false;
-  // detached on Windows gives the console program its own window, so you can see the link and any prompts.
-  const child = spawn(exe, ['auth', 'login', '--claudeai'], { detached: true, stdio: 'ignore', windowsHide: false });
-  child.unref();
   let exited = false;
-  child.on('exit', () => { exited = true; });
+  if (process.platform === 'darwin') {
+    // A Mac has no console window for a program Ava starts, so the sign-in runs in Terminal, where you can see the
+    // link and any prompts: a small .command file, which macOS opens in Terminal.
+    const file = path.join(app.getPath('userData'), 'Sign in to Claude.command');
+    const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
+    fs.writeFileSync(file, `#!/bin/bash\nclear\necho "Signing in to Claude for Ava. Your browser will open; finish there."\nCLAUDE_AGENT_SDK_CLIENT_APP=ava ${q(exe)} auth login --claudeai\necho\necho "Done. You can close this window."\n`, { mode: 0o755 });
+    const err = await shell.openPath(file);
+    if (err) return false;
+  } else {
+    // detached on Windows gives the console program its own window, so you can see the link and any prompts.
+    const child = spawn(exe, ['auth', 'login', '--claudeai'], { detached: true, stdio: 'ignore', windowsHide: false });
+    child.unref();
+    child.on('exit', () => { exited = true; });
+  }
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 2000));

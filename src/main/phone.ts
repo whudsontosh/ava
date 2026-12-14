@@ -14,6 +14,7 @@ import path from 'node:path';
 import type { ChatEvent } from '../shared/api';
 import { Agent } from './agent';
 import { captureRect, mouseMonitor } from './capture';
+import { MACHINE } from './platform';
 import { homeData, syncHome } from './home';
 import { addHistory } from './history';
 import { log } from './log';
@@ -372,15 +373,17 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL
     case 'POST /api/clipboard': { const b = await body(req, 400_000); await clipboard.writeText(String(b.text ?? '').slice(0, 200_000)); return json(res, 200, { ok: true }); }
     case 'GET /api/screen': {
       const mon = mouseMonitor();
-      const cap = mon ? captureRect(mon) : null;
-      if (!cap) return json(res, 500, { error: "Couldn't capture the PC's screen." });
-      let img = nativeImage.createFromBitmap(cap.bgra, { width: cap.width, height: cap.height, scaleFactor: 1 });
+      const cap = mon ? await captureRect(mon) : null;
+      if (!cap) return json(res, 500, { error: `Couldn't capture the ${MACHINE}'s screen.` });
+      let img = cap.image;
       if (cap.width > 1600) img = img.resize({ width: 1600, quality: 'good' });
       headers(res, 'image/jpeg');
       return res.end(img.toJPEG(72));
     }
     case 'POST /api/lock':
       if (process.platform === 'win32') spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+      // macOS: put the displays to sleep, which locks the Mac when "Require password after sleep" is on (the default).
+      else if (process.platform === 'darwin') spawn('/usr/bin/pmset', ['displaysleepnow'], { detached: true, stdio: 'ignore' }).unref();
       return json(res, 200, { ok: true });
     case 'GET /api/files': return json(res, 200, { files: await listFiles(), folder: shareDir() });
     case 'GET /api/file': {

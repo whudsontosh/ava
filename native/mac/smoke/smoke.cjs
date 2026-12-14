@@ -5,7 +5,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path');
 const dir = process.argv[2], png = process.argv[3];
 let failed = 0;
-const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) { failed++; console.log(`::error::mac helper smoke: ${m}`); } };
+const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); console.log(`${c ? '::notice::' : '::error::'}mac helper smoke: ${m}`.slice(0, 900)); if (!c) failed++; };
 
 async function hands() {
   const p = spawn(path.join(dir, 'ava-hands'), [], { stdio: ['pipe', 'pipe', 'pipe'] });

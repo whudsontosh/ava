@@ -27,6 +27,8 @@ export interface UpdateState {
   version?: string;
   percent?: number;
   message?: string;
+  /** Mac: updates are downloaded and installed by hand ('ready' means a download is waiting). */
+  manual?: boolean;
 }
 
 export interface AppInfo {
@@ -34,6 +36,8 @@ export interface AppInfo {
   model: string;
   /** False when the key reader couldn't load (then Ctrl+Shift+Space replaces the Ctrl+Shift tap). */
   tapAvailable: boolean;
+  /** process.platform of the computer Ava runs on. */
+  platform?: string;
 }
 
 /** Answer events: streamed text, visuals, and the end (or an error). */

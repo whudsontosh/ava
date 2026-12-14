@@ -40,7 +40,7 @@ export async function addCalendar(name: string, url: string): Promise<{ ok: bool
   try { ICAL.parse(text); } catch { return { ok: false, error: "That link didn't return a calendar (iCal) file." }; }
   const list = listCalendars();
   const cal: CalendarInfo = { id: 'c' + randomBytes(3).toString('hex'), name: (name.trim() || calendarName(text) || 'Calendar').slice(0, 40), color: COLORS[list.length % COLORS.length] };
-  if (!(await saveSecret(`cal:${cal.id}`, link))) return { ok: false, error: "Windows encryption isn't available, so the link can't be stored safely." };
+  if (!(await saveSecret(`cal:${cal.id}`, link))) return { ok: false, error: "Encryption isn't available, so the link can't be stored safely." };
   writeCalendars([...list, cal]);
   return { ok: true, calendar: cal };
 }

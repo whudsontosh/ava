@@ -25,7 +25,7 @@ export const looksLikeKey = (k: string) => /^[A-Za-z0-9_\-.]{30,120}$/.test(k);
 export async function saveGeminiKey(key: string): Promise<{ ok: boolean; error?: string }> {
   const k = key.trim();
   if (!looksLikeKey(k)) return { ok: false, error: "That doesn't look like a Gemini API key (from aistudio.google.com → Get API key)." };
-  if (!(await saveSecret('gemini', k))) return { ok: false, error: "Windows encryption isn't available, so the key can't be saved safely. Set GEMINI_API_KEY instead." };
+  if (!(await saveSecret('gemini', k))) return { ok: false, error: "Encryption isn't available, so the key can't be saved safely. Set GEMINI_API_KEY instead." };
   return { ok: true };
 }
 export const clearGeminiKey = () => deleteSecret('gemini');
@@ -33,7 +33,7 @@ export const clearGeminiKey = () => deleteSecret('gemini');
 // ---- what Gemini is told --------------------------------------------------------------------------------------
 export function voiceInstructions(): string {
   return [
-    "You are the voice of Ava, a desktop assistant on the user's Windows PC. You only listen and pass requests on. Another assistant, Claude, does all the work: it has the user's calendar, email, apps, screen, files, reminders and the web, and shows its answer on screen.",
+    `You are the voice of Ava, a desktop assistant on the user's ${process.platform === 'darwin' ? 'Mac' : 'Windows PC'}.` + " You only listen and pass requests on. Another assistant, Claude, does all the work: it has the user's calendar, email, apps, screen, files, reminders and the web, and shows its answer on screen.",
     'The user woke you by saying "Hey Ava" (the recording may start with it; ignore it). Let them finish: people pause to think, mid-sentence or between thoughts. When they have finished saying what they want, call ask_claude with their request as one complete, self-contained message: keep their wording, include every detail they gave, and spell out what "it", "that" or "there" refer to. Do not speak before calling it.',
     'If what you heard sounds unfinished (it stops mid-sentence, or ends with "and", "um", "so", "then", or a list that is still going), do not call ask_claude and do not speak: stay silent and keep listening for the rest.',
     'Never answer the request yourself, never guess facts, and never say you can\'t do something: Claude can. Only if the request is genuinely unclear or cut off, ask one very short question out loud, then call ask_claude once they answer.',

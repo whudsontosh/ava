@@ -5,6 +5,8 @@
 //
 // On Windows, blocked apps are closed as they open, and blocked sites are turned away in every browser through a
 // proxy auto-config file that Ava serves (per user, no admin needed), set only while the session locks.
+// On a Mac the same: apps are quit as they open (by app name, e.g. "discord"), and the proxy auto-config address is
+// set on every network service with networksetup (an administrator account can do that without a password).
 import { app } from 'electron';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +16,7 @@ import path from 'node:path';
 export interface StudySchedule { id: string; days: number[]; start: string; end: string; on: boolean }
 export interface StudySettings {
   sites: string[];
-  /** Windows program names, e.g. steam.exe */
+  /** Program names: Windows steam.exe, or Mac app names like discord */
   apps: string[];
   /** Android apps, blocked on the phone and tablet */
   android: { pkg: string; label: string }[];
@@ -81,7 +83,14 @@ export function cleanSite(s: string): string {
   d = d.replace(/^[a-z]+:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/^www\./, '').replace(/^\*\./, '').replace(/\.$/, '');
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) && d.length <= 120 ? d : '';
 }
+/** Which system's rules apply (tests switch it). */
+let studyOs: string = process.platform;
 export function cleanApp(s: string): string {
+  if (studyOs === 'darwin') {
+    let m = path.posix.basename(String(s ?? '').trim().replace(/\/+$/, '')).toLowerCase().replace(/\.app$/, '');
+    m = m.replace(/\.exe$/, '');
+    return /^[a-z0-9 ._()+&'-]+$/.test(m) && m.length <= 80 ? m : '';
+  }
   let a = path.win32.basename(String(s ?? '').trim()).toLowerCase();
   if (!a) return '';
   if (!a.endsWith('.exe')) a += '.exe';
@@ -89,6 +98,8 @@ export function cleanApp(s: string): string {
 }
 /** Ava herself, Windows and the tools to get out of a jam are never blocked. */
 const NEVER = new Set(['ava.exe', 'explorer.exe', 'taskmgr.exe', 'winlogon.exe', 'csrss.exe', 'dwm.exe', 'svchost.exe', 'lsass.exe', 'services.exe', 'system', 'smss.exe', 'wininit.exe', 'sihost.exe', 'ctfmon.exe', 'searchhost.exe', 'startmenuexperiencehost.exe', 'shellexperiencehost.exe', 'logonui.exe', 'electron.exe']);
+// The Mac's own: Ava, Finder, the Dock and the parts of macOS that keep it running, and the way out of a jam.
+const NEVER_MAC = new Set(['ava', 'electron', 'finder', 'dock', 'systemuiserver', 'loginwindow', 'windowserver', 'controlcenter', 'notificationcenter', 'activity monitor', 'system settings', 'system preferences', 'spotlight', 'universalcontrol', 'window manager']);
 const NEVER_PKG = /^(io\.github\.whudsontosh\.ava|com\.android\.(systemui|settings|phone|dialer|server\.telecom)|com\.google\.android\.(dialer|apps\.messaging|deskclock)|com\.samsung\.android\.(dialer|incallui|app\.clockpackage)|com\.sec\.android\.app\.clockpackage)$/;
 
 function cleanSettings(s: StudySettings): StudySettings {
@@ -96,7 +107,7 @@ function cleanSettings(s: StudySettings): StudySettings {
   const n = (v: unknown, lo: number, hi: number, d: number) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
   return {
     sites: uniq((s.sites ?? []).map(cleanSite).filter(Boolean)).slice(0, 300),
-    apps: uniq((s.apps ?? []).map(cleanApp).filter((a) => a && !NEVER.has(a))).slice(0, 200),
+    apps: uniq((s.apps ?? []).map(cleanApp).filter((a) => a && !NEVER.has(a) && !NEVER_MAC.has(a))).slice(0, 200),
     android: (s.android ?? []).filter((a) => a && /^[a-zA-Z][\w]*(\.[\w]+)+$/.test(a.pkg) && !NEVER_PKG.test(a.pkg))
       .filter((a, i, all) => all.findIndex((b) => b.pkg === a.pkg) === i).slice(0, 200).map((a) => ({ pkg: a.pkg, label: String(a.label ?? a.pkg).slice(0, 60) })),
     delayMin: n(s.delayMin, 0, 60, 5),
@@ -297,8 +308,88 @@ export interface StudyPlatform {
   setPac(url: string | null): Promise<void>;
   notify(title: string, body: string): void;
 }
+/** How this computer shows in the stats ("this PC" / "this Mac"). */
+const here = () => (studyOs === 'darwin' ? 'this Mac' : 'this PC');
 const run = (cmd: string, args: string[]) => new Promise<string>((resolve) => execFile(cmd, args, { windowsHide: true, timeout: 8000 }, (_e, out) => resolve(String(out ?? ''))));
 const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+
+// ---- Mac ----
+/** "/Applications/Discord.app/Contents/Frameworks/Discord Helper.app/…" → "discord" (the outermost app). */
+export function macAppOf(exePath: string): string | null {
+  const m = /\/([^/]+)\.app\//.exec(exePath);
+  return m ? m[1].toLowerCase() : null;
+}
+async function macProcs(): Promise<{ pid: number; app: string; path: string }[]> {
+  const out = await run('/bin/ps', ['-axo', 'pid=,comm=']);
+  const list: { pid: number; app: string; path: string }[] = [];
+  for (const line of out.split('\n')) {
+    const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const app = macAppOf(m[2]);
+    if (app) list.push({ pid: Number(m[1]), app, path: m[2] });
+  }
+  return list;
+}
+const NETSETUP = '/usr/sbin/networksetup';
+async function macServices(): Promise<string[]> {
+  const out = await run(NETSETUP, ['-listallnetworkservices']);
+  // The first line is a note; disabled services start with *.
+  return out.split('\n').slice(1).map((l) => l.trim()).filter((l) => l && !l.startsWith('*'));
+}
+/** Each service's own auto-proxy setting, as one string (kept to put back after the session). */
+async function macGetPac(): Promise<string | null> {
+  const prev: Record<string, { url: string; on: boolean }> = {};
+  let ours: string | null = null;
+  for (const svc of await macServices()) {
+    const out = await run(NETSETUP, ['-getautoproxyurl', svc]);
+    const url = /URL:\s*(.*)/.exec(out)?.[1]?.trim() ?? '';
+    const on = /Enabled:\s*Yes/i.test(out);
+    if (on && isOurs(url)) ours = url;
+    prev[svc] = { url: url === '(null)' ? '' : url, on };
+  }
+  if (ours) return ours;
+  return Object.values(prev).some((p) => p.on || p.url) ? 'mac:' + JSON.stringify(prev) : null;
+}
+async function macSetPac(v: string | null) {
+  const svcs = await macServices();
+  if (v && !v.startsWith('mac:')) {
+    for (const svc of svcs) { await run(NETSETUP, ['-setautoproxyurl', svc, v]); await run(NETSETUP, ['-setautoproxystate', svc, 'on']); }
+    return;
+  }
+  const prev: Record<string, { url: string; on: boolean }> = v ? JSON.parse(v.slice(4)) : {};
+  for (const svc of svcs) {
+    const p = prev[svc];
+    if (p?.url && !isOurs(p.url)) await run(NETSETUP, ['-setautoproxyurl', svc, p.url]);
+    await run(NETSETUP, ['-setautoproxystate', svc, p?.on && !isOurs(p.url) ? 'on' : 'off']);
+  }
+}
+/** Synchronous version for quitting. */
+function macLiftSync(prevPac: string | null | undefined) {
+  const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+  const sh = (args: string[]) => { try { return execFileSync(NETSETUP, args, { timeout: 4000 }).toString(); } catch { return ''; } };
+  const svcs = sh(['-listallnetworkservices']).split('\n').slice(1).map((l) => l.trim()).filter((l) => l && !l.startsWith('*'));
+  const prev: Record<string, { url: string; on: boolean }> = prevPac?.startsWith('mac:') ? JSON.parse(prevPac.slice(4)) : {};
+  let changed = false;
+  for (const svc of svcs) {
+    const url = /URL:\s*(.*)/.exec(sh(['-getautoproxyurl', svc]))?.[1]?.trim() ?? '';
+    if (!isOurs(url)) continue;
+    changed = true;
+    const p = prev[svc];
+    if (p?.url && !isOurs(p.url)) sh(['-setautoproxyurl', svc, p.url]);
+    sh(['-setautoproxystate', svc, p?.on && !isOurs(p.url) ? 'on' : 'off']);
+  }
+  return changed;
+}
+
+const macPlatform: Partial<StudyPlatform> = {
+  async processes() { return [...new Set((await macProcs()).map((p) => p.app))]; },
+  async kill(name) {
+    for (const p of await macProcs()) if (p.app === name) { try { process.kill(p.pid, 'SIGKILL'); } catch { /* gone, or not ours to stop */ } }
+  },
+  getPac: macGetPac,
+  setPac: macSetPac,
+};
+
 let platform: StudyPlatform = {
   async processes() { return process.platform !== 'win32' ? [] : (await run('tasklist', ['/fo', 'csv', '/nh'])).split(/\r?\n/).map((l) => l.split('","')[0]?.replace(/^"/, '').toLowerCase()).filter(Boolean); },
   async kill(name) { if (process.platform === 'win32') await run('taskkill', ['/f', '/t', '/im', name]); },
@@ -314,8 +405,13 @@ let platform: StudyPlatform = {
   },
   notify(title, body) { try { const { Notification } = require('electron'); new Notification({ title, body, silent: true }).show(); } catch { /* fine */ } },
 };
-/** For tests. */
-export function setStudyPlatform(p: Partial<StudyPlatform>) { platform = { ...platform, ...p }; }
+if (process.platform === 'darwin') platform = { ...platform, ...macPlatform };
+/** For tests: stand-ins for the system, and which system's rules (os: 'win32' or 'darwin'). */
+export function setStudyPlatform(p: Partial<StudyPlatform> & { os?: string }) {
+  const { os, ...rest } = p;
+  if (os) studyOs = os;
+  platform = { ...platform, ...rest };
+}
 
 // The proxy auto-config file and the "proxy" that turns blocked sites away, on this PC only.
 let server: http.Server | null = null;
@@ -353,13 +449,13 @@ async function ensureServer(): Promise<number> {
     // A blocked site asked for through the "proxy".
     let host = '';
     try { host = new URL(u).hostname; } catch { host = String(req.headers.host ?? '').replace(/:\d+$/, ''); }
-    if (host) { noteAttempt(host.replace(/^www\./, ''), 'this PC'); }
+    if (host) { noteAttempt(host.replace(/^www\./, ''), here()); }
     res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(PAGE(host, leftText()));
   });
   server.on('connect', (req, socket) => {
     const host = String(req.url ?? '').replace(/:\d+$/, '');
-    if (host) { noteAttempt(host.replace(/^www\./, ''), 'this PC'); maybeToast(host); }
+    if (host) { noteAttempt(host.replace(/^www\./, ''), here()); maybeToast(host); }
     socket.end('HTTP/1.1 403 Blocked by Ava study mode\r\n\r\n');
   });
   await new Promise<void>((resolve, reject) => {
@@ -413,7 +509,7 @@ async function enforceNow(t: number) {
     }
     if (lock && d.settings.apps.length) {
       const running = new Set(await platform.processes());
-      for (const a of d.settings.apps) if (running.has(a)) { await platform.kill(a); noteAttempt(a.replace(/\.exe$/, ''), 'this PC'); maybeToast(a.replace(/\.exe$/, '')); }
+      for (const a of d.settings.apps) if (running.has(a)) { await platform.kill(a); noteAttempt(a.replace(/\.exe$/, ''), here()); maybeToast(a.replace(/\.exe$/, '')); }
     }
   }
 }
@@ -421,6 +517,11 @@ export const pacActive = () => pacOn;
 
 /** Running Windows programs with a window, for the panel's "add a running app". */
 export async function runningApps(): Promise<string[]> {
+  if (process.platform === 'darwin') {
+    // Apps from the usual app folders (not macOS's own background parts).
+    const list = (await macProcs()).filter((p) => /^\/(Applications|Users\/[^/]+\/Applications)\//.test(p.path) || /^\/System\/Applications\//.test(p.path)).map((p) => p.app);
+    return [...new Set(list.filter((a) => !NEVER_MAC.has(a)))].sort();
+  }
   if (process.platform !== 'win32') return [];
   const out = await run('powershell', ['-NoProfile', '-Command', 'Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.ProcessName + ".exe" }']);
   return [...new Set(out.split(/\r?\n/).map((s) => s.trim().toLowerCase()).filter((s) => s && !NEVER.has(s)))].sort();
@@ -449,6 +550,10 @@ export function liftPcLockSync() {
   stopped = true;
   for (const t of timers) clearInterval(t);
   timers = [];
+  if (process.platform === 'darwin') {
+    try { const d = load(); if (macLiftSync(d.prevPac)) { d.prevPac = undefined; save(); } } catch { /* nothing set */ }
+    return;
+  }
   if (process.platform !== 'win32') return;
   try {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');

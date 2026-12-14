@@ -5,7 +5,7 @@
 //   Ctrl+Alt+Space      open the panel             Esc            stop / clear
 import './migrate-first'; // Ghostline → Ava: must run before any other module touches the data folder
 import os from 'node:os';
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, screen, shell, systemPreferences, Tray } from 'electron';
 import path from 'node:path';
 import { finishRename } from './rename';
 import { runSelfTest } from './selftest';
@@ -21,7 +21,9 @@ import { openProjects, setupProjects } from './projectWindow';
 import { openWorkspace, setupWorkspace } from './workspaceWindow';
 import { importFromClaudeDesktop, listServers, openMcpFile, setServerEnabled } from './mcp';
 import { askFromPanel, openAreaSelect, openAtCursor, overlayAgent, resetConversation, setupOverlay, showScheduleNow, showCard, openClipboardPrompt, openNotePrompt, runWorkflowFromUi, runBriefingNow, triageInbox, toggleVisible, voiceCancel, voiceStart, voiceStop } from './overlay';
-import { warmHands } from './hands';
+import { setPermissionProblemHandler, warmHands } from './hands';
+import { runSmokeIfAsked } from './smoke';
+import { isMac, KEYS } from './platform';
 import { applyCompanion, setupCompanion } from './companion';
 import { clearApiKey, keyStatus, saveApiKey } from './secrets';
 import { currentModel, getSettings, updateSettings } from './settings';
@@ -73,6 +75,19 @@ app.on('will-quit', () => { globalShortcut.unregisterAll(); stopKeys?.(); });
 function start() {
   // Kept from the Ghostline days: Windows ties notifications, the installer's upgrade and the start-with-Windows entry to it.
   app.setAppUserModelId('com.ghostline.app');
+  // On a Mac Ava lives in the menu bar, with no Dock icon (also set in Info.plist as LSUIElement).
+  const smoke = runSmokeIfAsked();
+  if (isMac) {
+    app.dock?.hide();
+    setupMacPermissions();
+    // Run from the disk image or Downloads, macOS moves Ava to a hidden temporary place each launch (and permissions
+    // don't stick): offer to move it into Applications first.
+    if (app.isPackaged && !smoke && !app.isInApplicationsFolder()) {
+      const r = dialog.showMessageBoxSync({ type: 'question', buttons: ['Move to Applications', 'Not now'], defaultId: 0, cancelId: 1,
+        message: 'Move Ava to your Applications folder?', detail: "Ava works best from Applications: macOS remembers its permissions there, and updates replace it in place." });
+      if (r === 0) { try { app.moveToApplicationsFolder(); return; } catch (e) { console.error('[ava] move to Applications failed:', e); } }
+    }
+  }
   finishRename();
   console.log(`[ava] v${app.getVersion()} · Claude Code: ${claudeBinary() ?? 'MISSING'}`);
   void refreshClaudeAuth(); // in the background; nothing waits on it
@@ -85,7 +100,7 @@ function start() {
   setupHome({
     ask: (text) => { if (text) void askFromPanel(text); else void openAtCursor(); },
     area: () => void openAreaSelect(),
-    talk: () => showCard('Hold Ctrl + Alt, speak, then let go. Your words appear as a question.', 'Ava', undefined, false, 'TALK'),
+    talk: () => showCard(`Hold ${KEYS.hold.replace('+', ' + ')}, speak, then let go. Your words appear as a question.`, 'Ava', undefined, false, 'TALK'),
     wake: () => { if (getSettings().wakeWord) void startTalk(); else showPanel(); },
     voice2: () => void startTalk(),
     web: () => void openAtCursor(),
@@ -130,10 +145,12 @@ function start() {
   onStudyChange(() => toPanel('study:changed'));
 
   if (!getSettings().trayPromoted) promoteTrayIcon(() => updateSettings({ trayPromoted: true }));
-  if (!getSettings().welcomed) {
+  if (!getSettings().welcomed && !smoke) {
     new Notification({
       title: 'Ava is online',
-      body: 'Tap Ctrl+Shift anywhere to ask at your cursor. The Ava button next to the clock has your settings.',
+      body: isMac
+        ? 'Tap Control+Shift anywhere to ask at your cursor. The Ava icon in the menu bar has your settings.'
+        : 'Tap Ctrl+Shift anywhere to ask at your cursor. The Ava button next to the clock has your settings.',
       icon: asset('icon.png'),
     }).show();
     updateSettings({ welcomed: true });
@@ -221,23 +238,35 @@ function togglePanel() {
 // ---- tray ------------------------------------------------------------------------------------------------------
 
 function createTray() {
-  tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
-  tray.setToolTip('Ava · tap Ctrl+Shift to ask');
-  tray.on('click', () => togglePanel());
+  if (isMac) {
+    // A template image: macOS draws it black or white to match the menu bar.
+    const img = nativeImage.createFromPath(asset('trayTemplate.png'));
+    img.setTemplateImage(true);
+    tray = new Tray(img);
+    tray.setToolTip('Ava · tap Control+Shift to ask');
+    // On a Mac a tray with a menu opens the menu on every click; Ava wants click = panel, right-click = menu.
+    tray.on('click', () => togglePanel());
+    tray.on('right-click', () => { if (trayMenu) tray?.popUpContextMenu(trayMenu); });
+  } else {
+    tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
+    tray.setToolTip('Ava · tap Ctrl+Shift to ask');
+    tray.on('click', () => togglePanel());
+  }
   rebuildTrayMenu();
 }
+let trayMenu: Menu | null = null;
 
 function rebuildTrayMenu() {
   const u = updateState();
   const updateItem: Electron.MenuItemConstructorOptions =
-    u.status === 'ready' ? { label: `Restart to update (v${u.version})`, click: () => installNow() }
+    u.status === 'ready' ? { label: u.manual ? `Download update (v${u.version})…` : `Restart to update (v${u.version})`, click: () => installNow() }
     : u.status === 'downloading' ? { label: `Downloading update… ${u.percent ?? 0}%`, enabled: false }
     : u.status === 'checking' ? { label: 'Checking for updates…', enabled: false }
     : u.status === 'disabled' ? { label: `Version ${app.getVersion()}`, enabled: false }
     : { label: `Check for updates  (v${app.getVersion()})`, click: () => void checkNow() };
-  tray?.setContextMenu(Menu.buildFromTemplate([
+  trayMenu = Menu.buildFromTemplate([
     { label: 'Open Ava', click: () => showPanel() },
-    { label: 'Ask at cursor  (tap Ctrl+Shift)', click: () => void openAtCursor() },
+    { label: `Ask at cursor  (tap ${KEYS.tap})`, click: () => void openAtCursor() },
     { label: 'Ask about an area  (Ctrl+Shift+A)', click: () => void openAreaSelect() },
     { label: 'My schedule', click: () => showScheduleNow() },
     { label: 'Projects', click: () => openProjects() },
@@ -251,9 +280,40 @@ function rebuildTrayMenu() {
     { type: 'separator' },
     updateItem,
     { label: 'Open data folder', click: () => void shell.openPath(app.getPath('userData')) },
+    ...(isMac ? [{ label: 'Mac permissions…', click: () => openMacPrivacy('Privacy_Accessibility') }] : []),
     { type: 'separator' },
-    { label: 'Quit Ava', click: () => app.quit() },
-  ]));
+    { label: 'Quit Ava', accelerator: isMac ? 'Command+Q' : undefined, click: () => app.quit() },
+  ]);
+  if (!isMac) tray?.setContextMenu(trayMenu);
+}
+
+// ---- macOS permissions -------------------------------------------------------------------------------------------
+// macOS asks once per app for Accessibility (to click and type in other apps), Screen Recording (to see the screen),
+// the microphone and speech recognition. The last three pop up by themselves the first time they're used; for
+// Accessibility Ava adds itself to the list with macOS's own prompt when "Control apps" is turned on, and opens the
+// right Settings page if an action is refused.
+
+const PRIVACY = 'x-apple.systempreferences:com.apple.preference.security?';
+function openMacPrivacy(pane: 'Privacy_Accessibility' | 'Privacy_ScreenCapture' | 'Privacy_Microphone' | 'Privacy_SpeechRecognition') {
+  void shell.openExternal(PRIVACY + pane);
+}
+
+/** Accessibility: true if allowed. prompt shows macOS's own "Ava would like to control this computer" dialog. */
+export function macAccessibility(prompt: boolean): boolean {
+  if (!isMac) return true;
+  try { return systemPreferences.isTrustedAccessibilityClient(prompt); } catch { return false; }
+}
+
+let lastPermNudge = 0;
+function setupMacPermissions() {
+  setPermissionProblemHandler(() => {
+    if (Date.now() - lastPermNudge < 10 * 60_000) return;
+    lastPermNudge = Date.now();
+    macAccessibility(true);
+    new Notification({ title: 'Ava needs Accessibility', body: 'To click and type in your apps, turn on Ava in System Settings → Privacy & Security → Accessibility.' }).show();
+    openMacPrivacy('Privacy_Accessibility');
+  });
+  if (getSettings().allowControl) setTimeout(() => { if (!macAccessibility(false)) macAccessibility(true); }, 3000);
 }
 
 // ---- keys ------------------------------------------------------------------------------------------------------
@@ -404,7 +464,7 @@ function wireIpc() {
   ipcMain.handle('study:cancelStop', () => cancelStop());
   ipcMain.handle('study:settings', (_e, p: unknown) => { const r = setStudySettings((p ?? {}) as never); return { ...r.state, error: r.error }; });
   ipcMain.handle('study:apps', () => runningApps());
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), model: currentModel(), tapAvailable: win32Available() }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), model: currentModel(), tapAvailable: win32Available(), platform: process.platform }));
   ipcMain.handle('auth:status', () => authStatus());
   ipcMain.handle('auth:signin', async () => {
     const ok = await claudeLogin();
@@ -438,7 +498,7 @@ function wireIpc() {
         if (key === 'holdToTalk' || key === 'tapToAsk') startKeys();
         // Claude's instructions mention what it may do, so a new permission starts a fresh conversation.
         if (key === 'allowControl' || key === 'allowOpen') restartAgent();
-        if (key === 'allowControl' && value) warmHands();
+        if (key === 'allowControl' && value) { warmHands(); if (isMac && !macAccessibility(false)) macAccessibility(true); }
         break;
       case 'webSearch': updateSettings({ webSearch: !!value }); restartAgent(); break;
       case 'wakeWord': case 'wakeMuted':

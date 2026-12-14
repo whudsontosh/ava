@@ -2,7 +2,7 @@
   "name": "ava-desktop",
   "productName": "Ava",
   "version": "1.9.0",
-  "description": "A Windows desktop AI companion powered by Claude.",
+  "description": "A desktop AI companion powered by Claude, for Windows and macOS.",
   "author": "whudsontosh",
   "main": "dist/main/main.js",
   "private": true,
@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
     "test": "npm run build && node test/tap.test.cjs && node test/visuals.test.cjs && node test/tools.test.cjs && node test/more.test.cjs && node test/schedule.test.cjs && node test/rename.test.cjs && node test/textfind.test.cjs && node test/productivity.test.cjs && node test/phone.test.cjs && node test/voice.test.cjs && node test/projects.test.cjs && node test/tunnel.test.cjs && node test/vault.test.cjs && node test/workspace.test.cjs && node test/study.test.cjs",
-    "release": "npm version patch -m \"Release v%s\" && git push --follow-tags"
+    "release": "npm version patch -m \"Release v%s\" && git push --follow-tags",
+    "dist:mac": "npm run build && ./native/mac/build.sh assets && electron-builder --mac dmg --publish never"
   },
   "build": {
     "appId": "com.ghostline.app",
@@ -36,7 +37,11 @@
       "assets/ava-hands.exe",
       "assets/ava-ocr.exe",
       "assets/ava-wake.exe",
-      "assets/cloudflared.exe"
+      "assets/cloudflared.exe",
+      "assets/ava-hands",
+      "assets/ava-ocr",
+      "assets/ava-wake",
+      "assets/cloudflared"
     ],
     "extraResources": [
       {
@@ -75,7 +80,31 @@
         "private": true,
         "releaseType": "draft"
       }
-    ]
+    ],
+    "afterSign": "scripts/mac-adhoc-sign.cjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon-mac.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "minimumSystemVersion": "12.0",
+      "artifactName": "Ava-${version}-${arch}.${ext}",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSMicrophoneUsageDescription": "Ava listens for \"Hey Ava\" and to what you say when you hold Ctrl+Option to talk.",
+        "NSSpeechRecognitionUsageDescription": "Ava turns what you say into text with the speech recognition built into macOS."
+      }
+    },
+    "dmg": {
+      "title": "Ava ${version}",
+      "artifactName": "Ava-${version}-${arch}.${ext}"
+    }
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.335",

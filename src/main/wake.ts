@@ -5,6 +5,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import { helperPath } from './hands';
+import { helperFile, helpersSupported, isMac, MACHINE } from './platform';
 import { log } from './log';
 import { getSettings } from './settings';
 
@@ -26,7 +27,7 @@ let quietUntil = 0;
 let restartTimer: NodeJS.Timeout | null = null;
 
 export const wakeState = () => ({ state, detail });
-export const wakeAvailable = () => process.platform === 'win32';
+export const wakeAvailable = () => helpersSupported;
 
 /** What to do when the wake phrase is heard, and when the listener's state changes (Home, tray). */
 export function setWakeHandlers(wake: (e: WakeEvent) => void, changed: () => void) { onWake = wake; onState = changed; }
@@ -48,6 +49,7 @@ export function handleLine(line: string, now = Date.now()): WakeEvent | null {
     case 'error':
       if (m.error === 'NO_MIC' || m.error === 'MIC_LOST') set('no-mic', m.detail ?? '');
       else if (m.error === 'NO_RECOGNIZER') set('no-recognizer');
+      else if (m.error === 'SPEECH_DENIED') set('error', 'Speech recognition is off for Ava: System Settings → Privacy & Security → Speech Recognition, turn on Ava.');
       else { set('error', String(m.error ?? '')); log('wake word:', m.error, m.detail ?? ''); }
       return null;
     case 'wake': {
@@ -76,7 +78,7 @@ function startWake() {
   set('starting');
   let p: ChildProcessWithoutNullStreams;
   try {
-    p = spawn(helperPath('ava-wake.exe'), ['--threshold', String(wakeThreshold())], { windowsHide: true });
+    p = spawn(helperPath(helperFile('ava-wake')), ['--threshold', String(wakeThreshold())], { windowsHide: true });
   } catch (e) {
     set('error', e instanceof Error ? e.message : String(e));
     return;
@@ -108,7 +110,7 @@ function startWake() {
   p.on('exit', (code) => {
     if (proc === p) proc = null;
     const s = getSettings();
-    if (!s.wakeWord || s.wakeMuted || state === 'missing' || state === 'no-recognizer') { if (state !== 'missing' && state !== 'no-recognizer') set('off'); return; }
+    if (!s.wakeWord || s.wakeMuted || state === 'missing' || state === 'no-recognizer' || (isMac && /Speech recognition is off/.test(detail))) { if (state !== 'missing' && state !== 'no-recognizer') set('off'); return; }
     log('wake word helper stopped', code ?? '', err.trim().slice(-300));
     // Restart, but not in a loop: at most 3 times in 10 minutes.
     const now = Date.now();
@@ -144,15 +146,15 @@ export function resumeWake(quietMs = 1500) {
 /** For the self-test: recognizers and microphone, from the helper's --check. */
 export function wakeCheck(): Promise<{ recognizers: number; culture: string; mic: boolean; error: string }> {
   return new Promise((resolve) => {
-    if (!wakeAvailable()) return resolve({ recognizers: 0, culture: '', mic: false, error: 'Windows only.' });
+    if (!wakeAvailable()) return resolve({ recognizers: 0, culture: '', mic: false, error: 'Windows and macOS only.' });
     let out = '';
     let p: ChildProcessWithoutNullStreams;
-    try { p = spawn(helperPath('ava-wake.exe'), ['--check'], { windowsHide: true }); }
+    try { p = spawn(helperPath(helperFile('ava-wake')), ['--check'], { windowsHide: true }); }
     catch (e) { return resolve({ recognizers: 0, culture: '', mic: false, error: e instanceof Error ? e.message : String(e) }); }
     const timer = setTimeout(() => { p.kill(); resolve({ recognizers: 0, culture: '', mic: false, error: 'The wake word helper did not answer.' }); }, 20_000);
     p.stdout.setEncoding('utf8');
     p.stdout.on('data', (d: string) => { out += d; });
-    p.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); resolve({ recognizers: 0, culture: '', mic: false, error: e.code === 'ENOENT' ? "Ava's wake word helper (ava-wake.exe) is missing: reinstall Ava." : e.message }); });
+    p.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); resolve({ recognizers: 0, culture: '', mic: false, error: e.code === 'ENOENT' ? `Ava's wake word helper (${helperFile('ava-wake')}) is missing: reinstall Ava.` : e.message }); });
     p.on('exit', () => {
       clearTimeout(timer);
       try { const m = JSON.parse(out.trim().split('\n')[0]); resolve({ recognizers: Number(m.recognizers) || 0, culture: String(m.culture ?? ''), mic: !!m.mic, error: String(m.error ?? '') }); }
@@ -164,16 +166,16 @@ export function wakeCheck(): Promise<{ recognizers: number; culture: string; mic
 /** Plain words for the state (Settings, Home, tray). */
 export function wakeStateText(): string {
   const s = getSettings();
-  if (!wakeAvailable()) return 'Windows only.';
+  if (!wakeAvailable()) return 'Windows and macOS only.';
   if (!s.wakeWord) return 'Off.';
   if (s.wakeMuted) return 'Muted from the tray.';
   switch (state) {
-    case 'listening': return 'Listening for "Hey Ava" (on this PC only).';
+    case 'listening': return `Listening for "Hey Ava" (on this ${MACHINE} only).`;
     case 'paused': return 'Paused during a conversation.';
     case 'starting': return 'Starting…';
     case 'no-mic': return 'No microphone found. Ava will keep checking.';
-    case 'no-recognizer': return 'Windows has no speech recognizer: Settings → Time & language → Speech, add English.';
-    case 'missing': return "The wake word helper (ava-wake.exe) is missing: an antivirus may have removed it. Reinstall Ava.";
+    case 'no-recognizer': return isMac ? "macOS speech recognition isn't available: check System Settings → Keyboard → Dictation, and that English is a language on this Mac." : 'Windows has no speech recognizer: Settings → Time & language → Speech, add English.';
+    case 'missing': return isMac ? 'The wake word helper (ava-wake) is missing: download Ava again.' : "The wake word helper (ava-wake.exe) is missing: an antivirus may have removed it. Reinstall Ava.";
     case 'error': return detail || 'Not working.';
     default: return 'Off.';
   }

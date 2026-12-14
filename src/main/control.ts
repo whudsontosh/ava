@@ -22,7 +22,7 @@ const ok = (text: string, images?: { data: string; mimeType: string }[]) => ({ t
 const err = (text: string) => ({ text, isError: true });
 
 function gate(): string | null {
-  if (!handsAvailable()) return 'Controlling apps only works on Windows.';
+  if (!handsAvailable()) return 'Controlling apps only works on Windows and macOS.';
   if (!getSettings().allowControl) return 'Controlling apps is switched off. Tell the user they can turn on "Control apps" in Ava\'s Settings (it asks before each app); don\'t retry.';
   return null;
 }
@@ -177,7 +177,7 @@ export function makeControlTools(ctx: ToolContext): ToolHandler[] {
 - scroll {dir: up|down|left|right, amount?, id? or x,y}.
 - focus {id?}: bring the window (or a control) into focus.
 - wait {ms}: up to 5000.
-at_text: words visible on screen to click (Windows text recognition finds them; nth?: which one if several), e.g. {do: click, at_text: "Export PDF"}; works where controls have no ids. x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After clicks and drags the pointer goes back where the user had it (keep_cursor: true to leave it). Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
+at_text: words visible on screen to click (the system's text recognition finds them; nth?: which one if several), e.g. {do: click, at_text: "Export PDF"}; works where controls have no ids. x, y (and to_x, to_y, path) are pixels of your latest look screenshot. After clicks and drags the pointer goes back where the user had it (keep_cursor: true to leave it). Read the window first to get ids. Before anything that sends, posts, buys, pays or deletes, stop and ask the user in your answer instead.`,
       shape: (z: Z) => {
         const pt = z.object({ x: z.number(), y: z.number() });
         return {

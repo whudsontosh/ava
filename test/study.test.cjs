@@ -23,6 +23,7 @@ let running = ['explorer.exe', 'steam.exe', 'code.exe'];
 let pac = 'http://corp.example/proxy.pac';
 const killed = [], notes = [];
 S.setStudyPlatform({
+  os: 'win32', // the Windows rules (program names end in .exe); the Mac's are checked at the end
   processes: async () => running,
   kill: async (n) => { killed.push(n); running = running.filter((x) => x !== n); },
   getPac: async () => pac,
@@ -149,6 +150,15 @@ const T0 = new Date(2026, 11, 14, 19, 0).getTime(); // a Monday, 7pm
   assert.match(t.text, /unlocks at .*5-minute delay/, 'Ava asks to stop; the delay still applies');
   t = await tools.study_status.run({});
   assert.match(t.text, /stopping early/);
+
+  // ---- the Mac's rules ---------------------------------------------------------------------------------------------------
+  assert.equal(S.macAppOf('/Applications/Discord.app/Contents/Frameworks/Discord Helper.app/Contents/MacOS/Discord Helper'), 'discord');
+  assert.equal(S.macAppOf('/usr/libexec/trustd'), null);
+  S.setStudyPlatform({ os: 'darwin' });
+  assert.equal(S.cleanApp('/Applications/Steam.app'), 'steam');
+  assert.equal(S.cleanApp('Discord.app/'), 'discord');
+  await tools.study_stop.run({}); // (already stopping)
+  S.setStudyPlatform({ os: 'win32' });
 
   await S.stopStudyClock();
   console.log('study: ok');

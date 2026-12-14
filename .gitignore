@@ -9,3 +9,9 @@ assets/ava-hands.exe
 assets/ava-ocr.exe
 assets/ava-wake.exe
 assets/cloudflared.exe
+
+# Built in CI from native/mac (see native/mac/build.sh)
+assets/ava-hands
+assets/ava-ocr
+assets/ava-wake
+assets/cloudflared

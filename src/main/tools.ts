@@ -2,7 +2,7 @@
 // apps, sites and files. Same rules as Roamies (sidecar/tools.mjs + safety.mjs): anything that acts on the computer
 // is off until you turn it on in Settings, and even then asks you first, every time.
 import { shell } from 'electron';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,7 +65,7 @@ export function makeTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'set_reminder',
-      description: 'Remind the user of something at a time: a Windows notification plus a card at their cursor. when: local date and time as YYYY-MM-DDTHH:MM (work it out from the local time given with their message; "in 20 minutes" → now + 20 min). repeat: daily | weekdays | weekly (optional).',
+      description: 'Remind the user of something at a time: a notification plus a card at their cursor. when: local date and time as YYYY-MM-DDTHH:MM (work it out from the local time given with their message; "in 20 minutes" → now + 20 min). repeat: daily | weekdays | weekly (optional).',
       shape: (z: Z) => ({ text: z.string(), when: z.string(), repeat: z.enum(['daily', 'weekdays', 'weekly']).optional() }),
       run(input) {
         const i = input as { text?: unknown; when?: unknown; repeat?: unknown };
@@ -109,7 +109,7 @@ export function makeTools(ctx: ToolContext): ToolHandler[] {
     },
     {
       name: 'point_at',
-      description: `Point at things on the user's real screen: a glowing ring (and an optional short label) over each spot. Each mark is {id} (a control from read_window), {text, nth?} (words visible on the screen, found with Windows' text recognition: "Export PDF"), or {x, y, w?, h?} (pixels of the latest screenshot: one attached to their question, or from look). Up to 8 marks; number step labels ("1. Click File").
+      description: `Point at things on the user's real screen: a glowing ring (and an optional short label) over each spot. Each mark is {id} (a control from read_window), {text, nth?} (words visible on the screen, found with the system's text recognition: "Export PDF"), or {x, y, w?, h?} (pixels of the latest screenshot: one attached to their question, or from look). Up to 8 marks; number step labels ("1. Click File").
 wait_for_click: true makes it a walkthrough step: only the first mark is shown, you wait until the user clicks it, then you get a fresh screenshot to point at the next step (or finish). Use this to teach someone how to do something one step at a time, instead of doing it for them.`,
       shape: (z: Z) => ({
         marks: z.array(z.object({ id: z.number().optional(), text: z.string().optional(), nth: z.number().optional(), x: z.number().optional(), y: z.number().optional(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional() })).min(1).max(8),
@@ -132,7 +132,7 @@ wait_for_click: true makes it a walkthrough step: only the first mark is shown, 
             continue;
           }
           if (typeof o.text === 'string' && o.text.trim()) {
-            const f = ctx.findText ? await ctx.findText(o.text, typeof o.nth === 'number' ? o.nth : 1) : 'reading text on screen only works on Windows';
+            const f = ctx.findText ? await ctx.findText(o.text, typeof o.nth === 'number' ? o.nth : 1) : 'reading text on screen only works on Windows and macOS';
             if (typeof f === 'string') { problems.push(f); continue; }
             const local = ctx.physToOverlay(f.rect);
             if (!local) { problems.push(`"${o.text}" isn't on screen`); continue; }
@@ -193,20 +193,26 @@ export type Target = { kind: 'url' | 'app' | 'file' | 'folder'; value: string; l
 export async function openTarget(what: Target): Promise<string | null> {
   if (what.kind === 'url') { await shell.openExternal(what.value); return null; }
   if (what.kind === 'app') {
+    if (process.platform === 'darwin') {
+      // `open -a` finds apps by name in /Applications and the other usual places. The name was checked to be plain words.
+      return new Promise<string | null>((resolve) => {
+        execFile('/usr/bin/open', ['-a', what.value], { timeout: 15_000 }, (e) => resolve(e ? `macOS couldn't find an app called "${what.value}".` : null));
+      });
+    }
     // `start` finds apps the way the Run box does (App Paths, PATH). The name was checked to be plain words.
     spawn('cmd.exe', ['/d', '/c', 'start', '""', what.value], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
     return null;
   }
   const e = await shell.openPath(what.value);
-  return e ? `Windows couldn't open it: ${e}` : null;
+  return e ? `${process.platform === 'darwin' ? 'macOS' : 'Windows'} couldn't open it: ${e}` : null;
 }
 
 /** Decide what a target is, and refuse anything that isn't a plain link, existing path or app name. */
 export function classify(raw: string): Target | string {
   const t = raw.trim().replace(/^["']|["']$/g, '');
   if (!t) return 'Nothing to open.';
-  // Links: web, mail and Windows Settings pages only.
-  if (/^(https?:|mailto:|ms-settings:)/i.test(t)) {
+  // Links: web, mail and Windows / macOS Settings pages only.
+  if (/^(https?:|mailto:|ms-settings:|x-apple\.systempreferences:)/i.test(t)) {
     try {
       const u = new URL(t);
       return { kind: 'url', value: u.toString(), label: u.toString() };
@@ -221,7 +227,7 @@ export function classify(raw: string): Target | string {
   const p = t.startsWith('~') ? path.join(os.homedir(), t.slice(1)) : t;
   if (/^([a-z]:[\\/]|\\\\|~|\/)/i.test(t)) {
     if (!fs.existsSync(p)) return `There's no file or folder at ${t}.`;
-    if (/\.(exe|bat|cmd|ps1|vbs|js|msi|scr|com|lnk|reg)$/i.test(p)) return 'For safety, Ava only opens programs by name, not by path.';
+    if (/\.(exe|bat|cmd|ps1|vbs|js|msi|scr|com|lnk|reg|app|command|sh|tool|pkg|scpt|workflow|terminal)$/i.test(p.replace(/\/+$/, ''))) return 'For safety, Ava only opens programs by name, not by path.';
     const isDir = fs.statSync(p).isDirectory();
     return { kind: isDir ? 'folder' : 'file', value: p, label: p };
   }

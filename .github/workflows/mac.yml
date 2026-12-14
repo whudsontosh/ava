@@ -62,7 +62,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           set -o pipefail
-          npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never 2>&1 | tee eb.log | grep -E '⨯|error|Error' | sed 's/^/::warning::/' || true
+          npx electron-builder --mac dmg --${{ matrix.arch }} --publish never 2>&1 | tee eb.log | grep -E '⨯|error|Error' | sed 's/^/::warning::/' || true
           ls -l release
           test -n "$(ls release/*.dmg 2>/dev/null)"
 

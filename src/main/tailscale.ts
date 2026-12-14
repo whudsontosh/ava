@@ -12,7 +12,12 @@ export interface TailscaleState {
 }
 
 function exe(): string | null {
-  const candidates = [
+  const candidates = process.platform === 'darwin' ? [
+    // The Mac app (App Store or standalone) answers as the command line tool when run this way; or Homebrew's.
+    '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+    '/opt/homebrew/bin/tailscale',
+    '/usr/local/bin/tailscale',
+  ] : [
     path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe'),
     path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Tailscale', 'tailscale.exe'),
     path.join(process.env.LOCALAPPDATA ?? '', 'Tailscale', 'tailscale.exe'),

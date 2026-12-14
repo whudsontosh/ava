@@ -22,6 +22,8 @@ export function cloudflaredExe(): string | null {
     path.join(root, 'assets', name),
     path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'cloudflared', name),
     path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'cloudflared', name),
+    '/opt/homebrew/bin/cloudflared',
+    '/usr/local/bin/cloudflared',
   ];
   return candidates.find((c) => c && fs.existsSync(c)) ?? null;
 }
@@ -87,7 +89,7 @@ export async function tunnelState(): Promise<TunnelState> {
 export async function saveTunnelToken(raw: string): Promise<{ ok: boolean; error?: string; tunnelId?: string }> {
   const t = readToken(raw);
   if (!t.ok) return { ok: false, error: t.error };
-  if (!(await saveSecret(SECRET, t.token))) return { ok: false, error: "Windows couldn't encrypt the token, so it wasn't saved." };
+  if (!(await saveSecret(SECRET, t.token))) return { ok: false, error: "Ava couldn't encrypt the token, so it wasn't saved." };
   set({ tunnelId: t.tunnelId });
   return { ok: true, tunnelId: t.tunnelId };
 }
